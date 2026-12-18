@@ -1,0 +1,160 @@
+package com.example.finalproject
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.example.finalproject.databinding.ActivityTaskDetailBinding
+import com.example.finalproject.model.TaskStatus
+import com.example.finalproject.repository.TaskRepository
+import com.example.finalproject.util.CalendarHelper
+import com.example.finalproject.util.PomodoroTimerManager
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+class TaskDetailActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_TASK_ID = "extra_task_id"
+    }
+
+    private lateinit var binding: ActivityTaskDetailBinding
+    private lateinit var taskId: String
+    private val selectedCal: Calendar = Calendar.getInstance()
+
+    private val dateDisplayFormat = SimpleDateFormat("yyyy/MM/dd (E)", Locale.TAIWAN)
+    private val timeDisplayFormat = SimpleDateFormat("HH:mm", Locale.TAIWAN)
+    private val fullDisplayFormat = SimpleDateFormat("yyyy/MM/dd (E) HH:mm", Locale.TAIWAN)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
+        binding = ActivityTaskDetailBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val initialHeaderTopPadding = binding.detailHeader.paddingTop
+        ViewCompat.setOnApplyWindowInsetsListener(binding.detailRoot) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.detailHeader.setPadding(
+                binding.detailHeader.paddingLeft,
+                initialHeaderTopPadding + systemBars.top,
+                binding.detailHeader.paddingRight,
+                binding.detailHeader.paddingBottom
+            )
+            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom)
+            insets
+        }
+
+        val id = intent.getStringExtra(EXTRA_TASK_ID)
+        val task = id?.let { TaskRepository.getTaskById(it) }
+        if (id == null || task == null) {
+            Toast.makeText(this, "找不到該任務資料", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        taskId = id
+
+        // Populate initial task details
+        binding.etDetailTitle.setText(task.title)
+        binding.etDetailNote.setText(task.note)
+        binding.tvDetailSourceInfo.text = "${task.sourceApp} · ${task.sender}"
+        binding.tvDetailOriginalQuote.text = "「${task.originalText}」"
+
+        selectedCal.timeInMillis = task.startTimeMillis
+        refreshDateTimeButtons()
+
+        binding.btnBack.setOnClickListener {
+            finish()
+        }
+
+        binding.btnPickDate.setOnClickListener {
+            DatePickerDialog(
+                this,
+                { _, year, month, dayOfMonth ->
+                    selectedCal.set(Calendar.YEAR, year)
+                    selectedCal.set(Calendar.MONTH, month)
+                    selectedCal.set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                    refreshDateTimeButtons()
+                },
+                selectedCal.get(Calendar.YEAR),
+                selectedCal.get(Calendar.MONTH),
+                selectedCal.get(Calendar.DAY_OF_MONTH)
+            ).show()
+        }
+
+        binding.btnPickTime.setOnClickListener {
+            TimePickerDialog(
+                this,
+                { _, hourOfDay, minute ->
+                    selectedCal.set(Calendar.HOUR_OF_DAY, hourOfDay)
+                    selectedCal.set(Calendar.MINUTE, minute)
+                    selectedCal.set(Calendar.SECOND, 0)
+                    selectedCal.set(Calendar.MILLISECOND, 0)
+                    refreshDateTimeButtons()
+                },
+                selectedCal.get(Calendar.HOUR_OF_DAY),
+                selectedCal.get(Calendar.MINUTE),
+                true
+            ).show()
+        }
+
+        binding.btnSaveDetail.setOnClickListener {
+            if (saveCurrentChanges()) {
+                Toast.makeText(this, "✅ 已儲存任務設定", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }
+
+        binding.btnSyncCalendar.setOnClickListener {
+            if (saveCurrentChanges()) {
+                TaskRepository.getTaskById(taskId)?.let { updated ->
+                    CalendarHelper.addEventToCalendar(this, updated)
+                    TaskRepository.updateTaskStatus(updated.id, TaskStatus.CALENDAR_ADDED)
+                }
+            }
+        }
+
+        binding.btnDeleteTask.setOnClickListener {
+            PomodoroTimerManager.stopIfActive(this, taskId)
+            TaskRepository.deleteTask(taskId)
+            Toast.makeText(this, "已刪除此任務", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun refreshDateTimeButtons() {
+        binding.btnPickDate.text = "📅 ${dateDisplayFormat.format(selectedCal.time)}"
+        binding.btnPickTime.text = "⏰ ${timeDisplayFormat.format(selectedCal.time)}"
+    }
+
+    private fun saveCurrentChanges(): Boolean {
+        val newTitle = binding.etDetailTitle.text.toString().trim()
+        if (newTitle.isEmpty()) {
+            Toast.makeText(this, "任務名稱不可為空", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val newNote = binding.etDetailNote.text.toString().trim()
+        val startMillis = selectedCal.timeInMillis
+        val endMillis = startMillis + 3600_000L
+        val formattedTime = fullDisplayFormat.format(selectedCal.time)
+
+        TaskRepository.updateTaskDetails(
+            taskId = taskId,
+            title = newTitle,
+            startTimeMillis = startMillis,
+            endTimeMillis = endMillis,
+            formattedTimeText = formattedTime,
+            note = newNote
+        )
+        return true
+    }
+}
