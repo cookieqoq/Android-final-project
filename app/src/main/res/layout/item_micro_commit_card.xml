@@ -2,6 +2,7 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/cardPendingItem"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
@@ -18,7 +19,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Header: App Source Square Tag + Sender + Status Badge -->
+        <!-- Header: App Source Square Tag + Sender + Priority / Status Badge -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -32,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:clickable="false"
                 android:textColor="@color/white"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 app:chipBackgroundColor="@color/app_line"
                 app:chipCornerRadius="2dp"
@@ -48,14 +49,29 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold"
-                tools:text="LINE 專案窗口 – 雅婷" />
+                tools:text="打工排班群" />
+
+            <TextView
+                android:id="@+id/tvPriorityBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_badge_pill"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="3dp"
+                android:text="重要"
+                android:textColor="@color/pomodoro_red"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
             <TextView
                 android:id="@+id/tvStatusBadge"
@@ -65,7 +81,7 @@
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="3dp"
                 android:textColor="@color/status_pending_text"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 tools:text="待確認" />
         </LinearLayout>
@@ -79,9 +95,9 @@
             android:letterSpacing="-0.01"
             android:lineSpacingExtra="2dp"
             android:textColor="@color/text_primary"
-            android:textSize="17.5sp"
+            android:textSize="18sp"
             android:textStyle="bold"
-            tools:text="主視覺初稿" />
+            tools:text="慢性處方箋領藥" />
 
         <!-- Formatted Extracted Date & Time -->
         <LinearLayout
@@ -98,17 +114,33 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="📅"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/tvFormattedTime"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
                 android:textColor="@color/brand_primary_dark"
-                android:textSize="13.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
-                tools:text="2026/10/14 (三) 下午 15:00" />
+                tools:text="2026/12/20 (日) 09:00" />
+
+            <TextView
+                android:id="@+id/tvCategoryBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_badge_pill"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:text="醫療領藥"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <!-- Original Message Quote -->
@@ -122,10 +154,10 @@
             android:paddingHorizontal="10dp"
             android:paddingVertical="8dp"
             android:textColor="@color/text_secondary"
-            android:textSize="12.5sp"
-            tools:text="原話：「雨晴，剛剛確定的主視覺下週三下午三點前要初稿喔！」" />
+            android:textSize="13sp"
+            tools:text="原話：「明天早上9點記得帶健保卡去領藥」" />
 
-        <!-- Action Buttons Bar -->
+        <!-- Action Buttons Bar (44dp comfortable touch targets) -->
         <LinearLayout
             android:id="@+id/layoutActions"
             android:layout_width="match_parent"
@@ -138,21 +170,21 @@
                 android:id="@+id/btnIgnore"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="44dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="12dp"
                 android:text="略過"
                 android:textColor="@color/text_muted"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
                 app:cornerRadius="2dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveTodo"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
@@ -160,7 +192,7 @@
                 android:paddingHorizontal="14dp"
                 android:text="轉待辦"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
                 app:cornerRadius="2dp"
                 app:strokeColor="@color/border_subtle"
                 app:strokeWidth="1dp" />
@@ -169,7 +201,7 @@
                 android:id="@+id/btnAddCalendar"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
@@ -177,7 +209,8 @@
                 android:paddingHorizontal="14dp"
                 android:text="加入日曆"
                 android:textColor="@color/white"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
                 app:backgroundTint="@color/brand_primary"
                 app:cornerRadius="2dp" />
         </LinearLayout>

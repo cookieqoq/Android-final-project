@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.finalproject.MainActivity
@@ -16,8 +15,11 @@ import com.example.finalproject.receiver.NotificationActionReceiver
 
 object NotificationHelper {
 
-    private const val CHANNEL_ID = "flowcatch_heads_up_channel"
-    private const val CHANNEL_NAME = "FlowCatch 微確認懸浮快訊"
+    private const val LEGACY_HEADS_UP_CHANNEL_ID = "flowcatch_heads_up_channel"
+
+    private const val DAILY_DIGEST_CHANNEL_ID = "flowcatch_daily_digest_channel"
+    private const val DAILY_DIGEST_CHANNEL_NAME = "FlowCatch 每日待確認彙整提醒"
+    private const val DAILY_DIGEST_NOTIFICATION_ID = 9010
 
     private const val POMODORO_CHANNEL_ID = "flowcatch_pomodoro_channel"
     private const val POMODORO_CHANNEL_NAME = "FlowCatch 番茄鐘狀態列計時"
@@ -34,16 +36,18 @@ object NotificationHelper {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-            val headsUpChannel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
+            // Remove legacy vibrating heads-up channel; task capture now uses silent Inbox mode
+            notificationManager.deleteNotificationChannel(LEGACY_HEADS_UP_CHANNEL_ID)
+
+            val dailyDigestChannel = NotificationChannel(
+                DAILY_DIGEST_CHANNEL_ID,
+                DAILY_DIGEST_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "用於跳出零手動行程微確認懸浮快訊卡片"
-                enableVibration(true)
+                description = "於使用者自訂時段發送一次待確認清單彙整提醒"
                 setShowBadge(true)
             }
-            notificationManager.createNotificationChannel(headsUpChannel)
+            notificationManager.createNotificationChannel(dailyDigestChannel)
 
             val pomodoroChannel = NotificationChannel(
                 POMODORO_CHANNEL_ID,
@@ -72,86 +76,41 @@ object NotificationHelper {
     }
 
     /**
-     * Minimalist grid-styled confirmation heads-up notification.
+     * Gentle once-a-day summary notification reminding the user to review pending Inbox cards.
      */
-    fun showHeadsUpNotification(context: Context, event: TaskEvent) {
+    fun showDailyDigestNotification(
+        context: Context,
+        pendingCount: Int,
+        priorityCount: Int
+    ) {
+        if (pendingCount <= 0) return
         createNotificationChannel(context)
 
-        val notificationId = event.id.hashCode()
-
-        val intentAddCalendar = Intent(context, NotificationActionReceiver::class.java).apply {
-            action = NotificationActionReceiver.ACTION_ADD_CALENDAR
-            putExtra(NotificationActionReceiver.EXTRA_TASK_ID, event.id)
-            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingIntentAddCalendar = PendingIntent.getBroadcast(
+        val contentPendingIntent = PendingIntent.getActivity(
             context,
-            notificationId * 10 + 1,
-            intentAddCalendar,
+            DAILY_DIGEST_NOTIFICATION_ID,
+            openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val intentSaveTodo = Intent(context, NotificationActionReceiver::class.java).apply {
-            action = NotificationActionReceiver.ACTION_SAVE_TODO
-            putExtra(NotificationActionReceiver.EXTRA_TASK_ID, event.id)
-            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-        }
-        val pendingIntentSaveTodo = PendingIntent.getBroadcast(
-            context,
-            notificationId * 10 + 2,
-            intentSaveTodo,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val prioritySuffix = if (priorityCount > 0) "（含 $priorityCount 筆重要）" else ""
+        val contentText = "目前共有 $pendingCount 筆待確認行程$prioritySuffix，點此一鍵整理"
 
-        val intentIgnore = Intent(context, NotificationActionReceiver::class.java).apply {
-            action = NotificationActionReceiver.ACTION_IGNORE
-            putExtra(NotificationActionReceiver.EXTRA_TASK_ID, event.id)
-            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-        }
-        val pendingIntentIgnore = PendingIntent.getBroadcast(
-            context,
-            notificationId * 10 + 3,
-            intentIgnore,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val appColorRes = when (event.sourceApp.uppercase()) {
-            "LINE" -> R.color.app_line
-            "GMAIL" -> R.color.app_gmail
-            "INSTAGRAM" -> R.color.app_instagram
-            else -> R.color.brand_primary
-        }
-        val customGridView = RemoteViews(context.packageName, R.layout.notification_confirm_card).apply {
-            setTextViewText(R.id.tvNotifAppTag, event.sourceApp)
-            setInt(
-                R.id.tvNotifAppTag,
-                "setBackgroundColor",
-                ContextCompat.getColor(context, appColorRes)
-            )
-            setTextViewText(R.id.tvNotifTaskTitle, event.title)
-            setTextViewText(R.id.tvNotifTime, event.formattedTimeText)
-            setTextViewText(R.id.tvNotifSender, event.sender)
-            setTextViewText(R.id.tvNotifQuote, "「${event.originalText}」")
-        }
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, DAILY_DIGEST_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(event.title)
-            .setContentText("${event.formattedTimeText} ｜ ${event.sourceApp}")
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(customGridView)
-            .setCustomBigContentView(customGridView)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setContentTitle("待確認清單彙整")
+            .setContentText(contentText)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .addAction(0, "加入日曆", pendingIntentAddCalendar)
-            .addAction(0, "轉為待辦", pendingIntentSaveTodo)
-            .addAction(0, "略過", pendingIntentIgnore)
+            .setContentIntent(contentPendingIntent)
+            .build()
 
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(notificationId, builder.build())
+        notificationManager.notify(DAILY_DIGEST_NOTIFICATION_ID, notification)
     }
 
     /**

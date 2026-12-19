@@ -1,69 +1,68 @@
 # FlowCatch ⚡
 
-**基於 Android 通知語意監聽之零手動行程、待辦與番茄鐘專注系統**
+**數位賦能與資訊平權排程器 —— 基於 Android 本機通知語意監聽之低干擾待辦與行程助理**
 
-FlowCatch 專為需要同時跨多個通訊平台協作的使用者（如自由接案者與專案工作者）設計。系統於裝置本機端背景監聽 **LINE、Gmail、Instagram** 通知，自動抽取中／英文口語死線與任務標題，排除問句與日常閒聊，透過極簡方格懸浮通知一鍵寫入 Google 日曆或轉入待辦清單，並整合系統狀態列番茄鐘計時器協助專注執行。
+FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦校園、在地社區與高齡族群（呼應 **SDG 3**、**SDG 10**），專為同時兼顧學業／打工的大學生（陳子軒）與有老花眼、注重隱私與急事不漏接的活躍初老族／照顧者（林秀琴）設計。
+
+本系統**全程不宣告網路權限、100% 手機本機離線處理**，採「**預設全關來源白名單**」與「**安靜待確認收件匣（Inbox）**」模式，絕不修改或靜音其他 App 原有的通知音效與震動；協助使用者於空檔一鍵將散落於通訊軟體中的日期與死線寫入系統日曆或待辦清單，並整合離線截圖 OCR、每日單次彙整提醒、長輩友善字體縮放、彈性番茄鐘與桌面待辦小工具。
 
 ---
 
 ## ✨ 核心功能特色
 
-### 1. 跨平台通知監聽與雙層過濾
-- 支援監聽 **LINE**（`jp.naver.line.android`）、**Gmail**（`com.google.android.gm`）與 **Instagram**（`com.instagram.android`）。
-- 內建連續訊息防抖（Debounce）自動合併機制，將同發送者拆成多則傳送的訊息合併後再解析。
-- 主頁右上角以精簡狀態小方點提示通知監聽服務是否啟用；尚未授權時自動切換為「授權監聽」跳轉按鈕。
-- 透過主頁右上角**齒輪按鈕**進入獨立設定頁管理 App 白名單與發送者關鍵字過濾規則。
+### 1. 預設全關來源白名單與隱私保護（US2）
+- 首次授權通知存取前主動顯示**白話文隱私承諾視窗**，消弭對網銀、健保快易通與私人對話被讀取的疑慮。
+- 內建常用 App 清單（LINE、Discord、Gmail、Instagram、簡訊、蝦皮購物），並透過 `<queries>` 動態探索手機其他已安裝 App；**所有 App 預設全關**，未勾選者在讀取通知內文（`extras`）前即直接略過。
+- **絕不修改或關閉**任何外部 App 的通知音效與震動，確保家人突發急事（即使未標註時間）絕不漏接。
 
-### 2. 純 On-Device 中／英文 Temporal NLP 與問句過濾
-- **100% 本機端解析**：不需連網或上傳對話內容，兼顧隱私與即時性。
-- **中文時間解析**：支援相對日（`今天`、`明天`、`後天`、`下週三`、`下禮拜五`）、指定日期（`10/15`、`10月15日`）與時段／時刻（`一早`、`中午`、`下午`、`下班前`、`三點半`、`15:00`）。
-- **英文時間解析**：支援 `today`、`tonight`、`tomorrow`、`day after tomorrow`、`(next/this) Monday–Sunday`、`Dec 25`、`3:30 PM`、`10am`、`noon`、`EOD` 等格式，並自動清理英文時間片語與稱呼詞。
-- **問句與確認語句自動排除**：自動過濾含 `?`/`？` 或中／英文疑問確認句型（如「明天下午三點可以開會嗎」「這週五有空嗎」「Can we meet tomorrow at 3pm」「Are you free next Friday」），以及無時間資訊的日常閒聊。
+### 2. 純 On-Device 中／英文 Temporal NLP、雜訊過濾與自動分類（US1 / US3）
+- **100% 本機端解析**：不需連網、不上傳對話內容。
+- **防抖自動合併**：同發送者短時間內拆成多則傳送的訊息會先於緩衝區合併再解析。
+- **中／英文口語時間推算**：支援相對日（`今天`、`明天`、`後天`、`下週三`、`下禮拜五`）、指定日期（`15號前`、`10/15`、`2026/12/25`）、時段／時刻（`一早`、`中午`、`下午`、`下班前`、`晚上6點半`）與英文格式（`today`、`tomorrow`、`next Friday`、`Dec 25`、`3:30 PM`、`EOD` 等）。
+- **多層雜訊過濾**：自動剔除早安圖／長輩問候洗版、廣告促銷推播、日常閒聊與中／英文疑問確認句；並支援自訂三種規則：**優先標記（標註「重要」並自動置頂）**、**排除黑名單**與**僅收發送者**。
+- **五大自動分類標籤**：自動歸類為**打工排班**、**學業專題**、**醫療領藥**、**社區志工**、**生活取貨**（及一般分類）。
 
-### 3. 明亮極簡方格美學與微確認系統通知
-- 全站介面採用**明亮極簡方格風格**（柔和霧白畫布、純白平面卡片、`2dp` 銳利方角、`1dp` 細格線）。
-- 捕獲到有效任務時，於系統上方彈出極簡方格樣式的懸浮確認通知（`DecoratedCustomViewStyle` + `RemoteViews`），不需打開 App 即可一鍵選擇 **加入日曆**、**轉為待辦** 或 **略過**。
+### 3. 安靜待確認收件匣（Inbox）與多入口離線匯入（US1 / Could）
+- 解析成功之事件**不主動跳出懸浮彈窗或額外震動**，安靜收納於主頁「待確認」分頁。
+- 卡片採**明亮極簡方格美學（Bright Minimalist Grid）**與 `44dp` 防誤觸操作鈕，使用者於空檔可一鍵選擇 **加入日曆**（透過 `CalendarContract.Events` 直接寫入；未授權或無預設日曆時自動降級為 `Intent.ACTION_INSERT` 預填畫面）、**轉待辦** 或 **略過**。
+- **手動貼上／離線截圖 OCR／系統分享匯入**：點擊頂欄「**＋ 匯入**」可貼上文字或挑選對話／掛號領藥截圖，呼叫 **Google ML Kit 中文離線 OCR** 於本機萃取文字；亦可於相簿或通訊軟體直接「分享 → FlowCatch」自動匯入。
 
-### 4. 獨立「待辦清單」與「已完成」分頁 ＋ 任務詳細設定
-- 主頁分為四個簡潔分頁：**待確認**、**模擬沙盒**、**待辦清單**、**已完成**。
-- **待辦清單**：以 To-Do List 形式呈現所有已排定行程（含已加日曆與轉待辦），點擊左側勾選框即可完成並移至「已完成」頁；點擊任務卡片則進入**任務詳細設定頁**，可修改任務名稱、到期日與時間（日期／時間選擇器）及**備註**（備註會以小字顯示於待辦項目下方）。
-- **已完成**：獨立檢視所有已完成紀錄，支援取消勾選還原或**一鍵清空紀錄**。
-
-### 5. 系統狀態列番茄鐘（三步驟計時、延長機制與提醒開關）
-- 每個待辦任務右側提供 **開始 → 暫停 → 結束** 三步驟控制，開始按鈕左側即時顯示該任務的**累計工作時間**（`MM:SS` / `H:MM:SS`）。
-- **系統狀態列小計時器**：透過 Android Live Updates（`POST_PROMOTED_NOTIFICATIONS`、`setRequestPromotedOngoing`、`setShortCriticalText` 與原生倒數 Chronometer）於系統頂部狀態列顯示即時倒數；**暫停時不關閉上方通知並顯示「暫停」**，僅在點擊「結束」或完成整輪休息時才關閉通知。
-- **工作時間到延長選擇**：當工作階段倒數結束時，觸發響鈴與震動，同時於系統通知與 App 前景彈出選擇：**開始休息** 或 **再五分鐘**（延長 5 分鐘且繼續計入累計工作時間）。
-- **番茄鐘設定頁**：可自訂**工作分鐘數**與**休息分鐘數**（強制驗證工作時間不可小於休息時間），並可獨立開關進入休息／休息結束時的**提示響鈴**與**震動提醒**。
+### 4. 待辦分類篩選、家人分享、每日彙整、長輩大字體、番茄鐘與桌面小工具
+- 主頁分為四個分頁：**待確認**、**模擬沙盒**、**待辦清單**、**已完成**。
+- **分類篩選與家人分享**：待辦頁支援單列分類篩選；點擊任務卡片進入「任務詳細設定」可微調名稱、到期日時間、分類與備註，或點選**「分享給家人」**一鍵產生易讀行程文字傳送至 LINE／簡訊。
+- **每日單次彙整提醒**：於設定頁自訂時段（如睡前 `21:00`，附「立即測試」），僅在仍有未處理待確認項目時發送一次溫和提醒；支援 Android 12+ 精準鬧鐘授權引導／自動降級（`setWindow`）與開機／改時自動重排。
+- **三段式全域字體縮放（老花友善）**：設定頁一鍵切換**標準（1.0x）**、**大字（1.18x）**、**特大（長輩 1.35x）**，全站介面即時等比放大。
+- **彈性番茄鐘**：支援自訂工作與休息時間、延長 5 分鐘、響鈴／震動開關，並於系統狀態列即時顯示倒數與累計專注時間。
+- **桌面待辦清單 Widget**：長按桌面即可新增「FlowCatch 待辦清單」小工具，免開啟 App 即可檢視待辦、直接勾選完成，或點擊待確認徽章直達整理。
 
 ---
 
-## 🏗️ 系統架構流程
+## 🏗️ 系統三層式架構
 
 ```text
-[ LINE / Gmail / Instagram 通知 ]
-                │
-                ▼
- [ FlowCatchNotificationService ] ── 排除自家與系統通知
-                │
-                ▼
- [ App 白名單 & 發送者關鍵字過濾 ]
-                │
-                ▼
-    [ Message Debounce 緩衝區 ]
-                │
-                ▼
-    [ NlpTemporalParser (中/英) ]
-      ├── 疑問 / 確認語句 ──▶ 自動過濾略過
-      ├── 無有效時間資訊 ──▶ 自動過濾略過
-      └── 有效任務事件 ──▶ [ TaskRepository ]
-                              │
-                              ▼
-             [ 極簡方格懸浮微確認通知 ]
-              ├── 加入日曆 (CalendarContract)
-              ├── 轉為待辦 ──▶ [ 待辦清單 To-Do List ]
-              └── 略過             ├── 點擊卡片 ──▶ 任務詳細設定（名稱 / 到期日 / 備註）
-                                   ├── 勾選完成 ──▶ [ 已完成頁（可一鍵清空）]
-                                   └── 開始計時 ──▶ [ 狀態列番茄鐘（開始 / 暫停 / 延長+5分 / 休息 / 結束）]
+[ 外部通訊通知 ]            [ 手動貼上 / 相簿截圖 / 系統分享 ]
+        │                                  │
+        ▼                                  ▼
+[ FlowCatchNotificationService ]   [ ScreenshotOcrHelper (ML Kit 中文離線 OCR) ]
+  └─ 預設全關白名單檢核（讀取前把關）        │
+        │                                  │
+        ▼                                  │
+[ 規則過濾（優先置頂 / 排除 / 僅收） ]        │
+        │                                  │
+        ▼                                  │
+[ Message Debounce 防抖緩衝區 ]             │
+        └────────────────┬─────────────────┘
+                         ▼
+        [ NlpTemporalParser (本機中/英解析＋雜訊過濾＋自動分類) ]
+          ├── 廣告 / 早安圖 / 閒聊 / 問句 ──▶ 自動過濾略過
+          └── 有效行程事件 ──▶ [ TaskRepository ] ◀──▶ [ LocalTaskStore (flowcatch_tasks.json 原子寫檔) ]
+                                    │
+          ┌─────────────────────────┼──────────────────────────┐
+          ▼                         ▼                          ▼
+ [ 安靜待確認收件匣 ]      [ 每日單次彙整提醒 ]        [ 桌面待辦小工具 Widget ]
+  ├── 加入日曆 (Calendar)    (DailyDigestScheduler)     (TodoWidgetProvider)
+  ├── 轉待辦 ──▶ [ 待辦清單 (分類篩選 / 家人分享 / 任務詳細設定 / 番茄鐘) ]
+  └── 略過          └── 勾選完成 ──▶ [ 已完成頁（可還原或清空）]
 ```
 
 ---
@@ -72,39 +71,49 @@ FlowCatch 專為需要同時跨多個通訊平台協作的使用者（如自由�
 
 | 模組 | 檔案路徑 | 說明 |
 | :--- | :--- | :--- |
-| **主畫面與頁面** | `app/src/main/java/com/example/finalproject/MainActivity.kt` | 四分頁主介面（待確認、模擬沙盒、待辦清單、已完成）、權限狀態小點與番茄鐘延長對話框 |
-| | `app/src/main/java/com/example/finalproject/SettingsActivity.kt` | 獨立設定頁（番茄鐘時間與響鈴／震動開關、App 白名單、發送者過濾） |
-| | `app/src/main/java/com/example/finalproject/TaskDetailActivity.kt` | 任務詳細設定頁（編輯名稱、到期日／時間、備註、寫入日曆、刪除） |
-| **語意解析引擎** | `app/src/main/java/com/example/finalproject/parser/NlpTemporalParser.kt` | 本機端中／英文時間日期解析、標題清理與問句／確認句過濾 |
-| **背景監聽與倉儲** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | `NotificationListenerService`，監聽 LINE / Gmail / Instagram 通知 |
-| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 防抖緩衝、白名單與發送者規則管理、待辦與已完成清單狀態管理 |
-| **番茄鐘與通知** | `app/src/main/java/com/example/finalproject/util/PomodoroTimerManager.kt` | 番茄鐘狀態機（`IDLE` / `RUNNING` / `PAUSED` / `WORK_FINISHED_PROMPT`）、設定驗證與持久化 |
-| | `app/src/main/java/com/example/finalproject/util/PomodoroAlertHelper.kt` | 依開關觸發系統提示響鈴與震動 |
-| | `app/src/main/java/com/example/finalproject/util/NotificationHelper.kt` | 極簡方格微確認通知、Android 狀態列小計時器通知與延長選擇通知 |
-| | `app/src/main/java/com/example/finalproject/receiver/NotificationActionReceiver.kt` | 處理通知列按鈕廣播（加入日曆、轉待辦、略過、暫停、繼續、開始休息、再五分鐘、結束） |
-| **日曆與範例** | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 透過 `CalendarContract` 寫入系統／Google 日曆 |
-| | `app/src/main/java/com/example/finalproject/util/SampleData.kt` | 內建 7 組中／英文與問句過濾模擬沙盒測試情境 |
-| **介面配接器** | `app/src/main/java/com/example/finalproject/ui/TaskCardAdapter.kt` | 待確認微確認卡片配接器 |
-| | `app/src/main/java/com/example/finalproject/ui/TodoTaskAdapter.kt` | 待辦清單／已完成配接器（勾選框、備註小字、累計時間與三步驟番茄鐘控制） |
-| | `app/src/main/java/com/example/finalproject/ui/WhitelistAdapter.kt` | App 白名單開關配接器 |
-| **資料模型** | `app/src/main/java/com/example/finalproject/model/` | `TaskEvent`, `TaskStatus`, `AppWhitelistItem`, `SenderFilterRule` |
-| **單元測試** | `app/src/test/java/com/example/finalproject/NlpTemporalParserTest.kt` | 中／英文時間語意解析與問句過濾測試 |
-| | `app/src/test/java/com/example/finalproject/PomodoroSettingsTest.kt` | 番茄鐘工作／休息時間驗證與格式化測試 |
+| **應用程式入口與基底** | `app/src/main/java/com/example/finalproject/FlowCatchApplication.kt` | 啟動時載入本機任務、初始化番茄鐘與重排每日彙整鬧鐘 |
+| | `app/src/main/java/com/example/finalproject/BaseFontScaleActivity.kt` | 全域三段式字體縮放（`1.0x` / `1.18x` / `1.35x`）基底 Activity |
+| **主畫面與頁面** | `app/src/main/java/com/example/finalproject/MainActivity.kt` | 四分頁主介面、授權前隱私視窗、手動／截圖 OCR 與 `ACTION_SEND` 匯入、分類篩選 |
+| | `app/src/main/java/com/example/finalproject/SettingsActivity.kt` | 獨立設定頁（動態 App 白名單、三種關鍵字規則、每日彙整提醒、字體大小、番茄鐘設定） |
+| | `app/src/main/java/com/example/finalproject/TaskDetailActivity.kt` | 任務詳細設定頁（編輯名稱／時間／分類／備註、寫入日曆、分享給家人、刪除） |
+| **語意解析引擎** | `app/src/main/java/com/example/finalproject/parser/NlpTemporalParser.kt` | 本機中／英文時間日期解析、廣告／早安圖／閒聊／問句過濾與五大分類引擎 |
+| **背景監聽與資料層** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | `NotificationListenerService`，嚴格於讀取內文前執行預設全關白名單把關 |
+| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 防抖緩衝、白名單／過濾規則管理、優先置頂排序、待確認／待辦／已完成狀態管理 |
+| | `app/src/main/java/com/example/finalproject/repository/LocalTaskStore.kt` | 純本機原子寫檔（`flowcatch_tasks.json`）與 `SharedPreferences` 持久化儲存 |
+| | `app/src/main/java/com/example/finalproject/repository/TaskJsonCodec.kt` | 純 Kotlin JSON 序列化／反序列化編解碼器 |
+| **離線 OCR、分享與日曆** | `app/src/main/java/com/example/finalproject/util/ScreenshotOcrHelper.kt` | Google ML Kit 中文離線截圖文字辨識輔助類別 |
+| | `app/src/main/java/com/example/finalproject/util/TaskShareHelper.kt` | 產生高可讀性行程摘要並透過系統分享給家人（LINE／簡訊） |
+| | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 透過 `CalendarContract.Events` 寫入系統日曆，失敗時安全降級為 `ACTION_INSERT` |
+| **每日彙整、番茄鐘與通知** | `app/src/main/java/com/example/finalproject/util/DailyDigestScheduler.kt` | `AlarmManager` 每日單次彙整排程（含 Android 12+ 權限檢查與短視窗降級） |
+| | `app/src/main/java/com/example/finalproject/receiver/DailyDigestReceiver.kt` | 接收每日彙整鬧鐘、開機完成（`BOOT_COMPLETED`）與系統改時重排廣播 |
+| | `app/src/main/java/com/example/finalproject/util/PomodoroTimerManager.kt` | 彈性番茄鐘狀態機（`IDLE` / `RUNNING` / `PAUSED` / `WORK_FINISHED_PROMPT`） |
+| | `app/src/main/java/com/example/finalproject/util/PomodoroAlertHelper.kt` | 番茄鐘響鈴與震動提醒控制 |
+| | `app/src/main/java/com/example/finalproject/util/NotificationHelper.kt` | 每日彙整通知、番茄鐘狀態列計時通知與延長選擇通知 |
+| | `app/src/main/java/com/example/finalproject/receiver/NotificationActionReceiver.kt` | 處理通知列按鈕廣播（加入日曆、轉待辦、略過、番茄鐘控制） |
+| | `app/src/main/java/com/example/finalproject/util/DisplayPreferences.kt` | 三段全域字體縮放偏好管理 |
+| | `app/src/main/java/com/example/finalproject/util/NotificationPermissionHelper.kt` | 通知存取權限檢查與設定頁跳轉 |
+| | `app/src/main/java/com/example/finalproject/util/SampleData.kt` | 內建 8 組涵蓋陳子軒、林秀琴與雜訊過濾之模擬沙盒測試情境 |
+| **桌面小工具（Widget）** | `app/src/main/java/com/example/finalproject/widget/TodoWidgetProvider.kt` | 桌面待辦清單 AppWidget（即時檢視、一鍵勾選完成、待確認徽章跳轉） |
+| | `app/src/main/java/com/example/finalproject/widget/TodoWidgetService.kt` | 桌面小工具清單項目 `RemoteViewsService` |
+| **介面配接器與資料模型** | `app/src/main/java/com/example/finalproject/ui/` | `TaskCardAdapter`、`TodoTaskAdapter`、`WhitelistAdapter` |
+| | `app/src/main/java/com/example/finalproject/model/` | `TaskEvent`、`TaskStatus`、`TaskCategory`、`AppWhitelistItem`、`SenderFilterRule` |
+| **單元測試（35 項）** | `app/src/test/java/com/example/finalproject/` | `NlpTemporalParserTest`、`TaskRepositoryP0Test`、`P1FeaturesTest`、`P2FeaturesTest`、`PomodoroSettingsTest`、`ExampleUnitTest` |
 
 ---
 
 ## 🛠️ 開發環境與建置
 
-- **語言與工具**：Kotlin、Android ViewBinding、Material Components (Material 3)
+- **語言與介面**：Kotlin（JVM Target 11）、Android XML Layout + ViewBinding、Material Components (`1.14.0`)
+- **端側辨識**：Google ML Kit Chinese Text Recognition (`16.0.1`)，無需連網權限
 - **Android SDK**：`compileSdk 37` / `targetSdk 37` / `minSdk 24`
-- **Gradle / AGP**：Gradle `9.6.0` / AGP `9.4.1`
+- **Gradle / AGP**：Gradle `9.6.0` / AGP `9.5.3`
 
 ### 建置與執行測試
 ```bash
 # 建置 Debug APK
 ./gradlew :app:assembleDebug
 
-# 執行本機單元測試（共 20 項測試）
+# 執行本機單元測試（共 35 項測試）
 ./gradlew :app:testDebugUnitTest
 ```
 
@@ -113,5 +122,7 @@ FlowCatch 專為需要同時跨多個通訊平台協作的使用者（如自由�
 ## 🚀 快速體驗方式
 
 1. 以 Android Studio 開啟本專案並部署至 Android 裝置或模擬器。
-2. 如需攔截真實通知，點擊主頁右上角 **「授權監聽」** 開啟 FlowCatch 通知存取權限。
-3. 也可直接切換至 **「模擬沙盒」** 分頁，點選內建 7 組範例（含 LINE、Gmail、Instagram、英文截止通知與問句自動排除），立即體驗微確認通知、待辦清單管理與狀態列番茄鐘計時。
+2. 如需攔截真實通知：
+   - 點擊主頁右上角 **「授權監聽」**，檢視隱私承諾視窗後前往系統授權。
+   - 點擊右上角 **齒輪圖示** 進入「設定」→「監聽 App 白名單」，手動勾選欲監聽之通訊軟體（預設全關）。
+3. 若想快速驗證所有情境，直接切換至 **「模擬沙盒」** 分頁，點選內建 8 組情境（陳子軒打工調班／專題死線、林秀琴領藥／據點停課／嘉基回診、早安圖／廣告特賣／問句自動過濾），或點擊頂欄 **「＋ 匯入」** 體驗手動貼上與離線截圖 OCR 匯入。

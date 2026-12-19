@@ -1,31 +1,66 @@
 package com.example.finalproject.repository
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.example.finalproject.model.AppWhitelistItem
+import com.example.finalproject.model.FilterRuleMode
+import com.example.finalproject.model.SenderFilterRule
+import com.example.finalproject.model.TaskCategory
 import com.example.finalproject.model.TaskEvent
 import com.example.finalproject.model.TaskStatus
 import com.example.finalproject.parser.NlpTemporalParser
+import com.example.finalproject.widget.TodoWidgetProvider
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 object TaskRepository {
 
+    private data class CuratedAppSpec(
+        val packageName: String,
+        val defaultName: String,
+        val iconName: String
+    )
+
+    private val curatedApps = listOf(
+        CuratedAppSpec("jp.naver.line.android", "LINE", "ic_line"),
+        CuratedAppSpec("com.discord", "Discord", "ic_discord"),
+        CuratedAppSpec("com.google.android.gm", "Gmail", "ic_gmail"),
+        CuratedAppSpec("com.instagram.android", "Instagram", "ic_instagram"),
+        CuratedAppSpec("com.google.android.apps.messaging", "簡訊", "ic_sms"),
+        CuratedAppSpec("com.shopee.tw", "蝦皮購物", "ic_shopee")
+    )
+
+    private val curatedOrderMap: Map<String, Int> = curatedApps
+        .mapIndexed { index, spec -> spec.packageName to index }
+        .toMap()
+
     private val tasksList = CopyOnWriteArrayList<TaskEvent>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
-    // Whitelist configuration
-    private val whitelistOrder = listOf(
-        "jp.naver.line.android",
-        "com.google.android.gm",
-        "com.instagram.android"
-    )
+    // Persisted enabled package names — ALWAYS defaults to empty (all OFF) for privacy!
+    private val enabledWhitelistPackages = ConcurrentHashMap.newKeySet<String>()
 
-    private val whitelistMap = ConcurrentHashMap<String, AppWhitelistItem>().apply {
-        put("jp.naver.line.android", AppWhitelistItem("jp.naver.line.android", "LINE", true, "ic_line"))
-        put("com.google.android.gm", AppWhitelistItem("com.google.android.gm", "Gmail", true, "ic_gmail"))
-        put("com.instagram.android", AppWhitelistItem("com.instagram.android", "Instagram", true, "ic_instagram"))
-    }
+    // Discovered + curated app catalog (keyed by packageName)
+    private val whitelistCatalog = ConcurrentHashMap<String, AppWhitelistItem>()
+
+    // User-configured sender filter rules (defaults to empty; persisted locally)
+    private val senderFilterRules = CopyOnWriteArrayList<SenderFilterRule>()
+
+    @Volatile
+    private var storage: TaskStorage? = null
+
+    @Volatile
+    private var isInitialized: Boolean = false
+
+    @Volatile
+    private var appContextRef: Context? = null
+
+    @Volatile
+    private var ownPackageName: String = "com.example.finalproject"
 
     // Debounce Buffer
     private class PendingBufferItem(
@@ -37,7 +72,183 @@ object TaskRepository {
     )
 
     private val debounceMap = ConcurrentHashMap<String, PendingBufferItem>()
-    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun mainHandlerOrNull(): Handler? {
+        return runCatching {
+            Looper.getMainLooper()?.let { Handler(it) }
+        }.getOrNull()
+    }
+
+    init {
+        seedCuratedCatalog(installedPackages = emptySet())
+    }
+
+    /**
+     * Initializes on-device persistence and refreshes installed apps.
+     * Safe to call multiple times (idempotent for storage load).
+     */
+    fun init(context: Context) {
+        val appContext = context.applicationContext
+        appContextRef = appContext
+        ownPackageName = appContext.packageName
+        if (!isInitialized) {
+            synchronized(this) {
+                if (!isInitialized) {
+                    val store = AndroidLocalTaskStore(appContext)
+                    storage = store
+                    loadFromStorage(store)
+                    isInitialized = true
+                }
+            }
+        }
+        refreshInstalledApps(appContext)
+    }
+
+    /**
+     * Test hook for JVM unit tests using an in-memory TaskStorage without Android Context.
+     */
+    internal fun initForTesting(testStorage: TaskStorage) {
+        synchronized(this) {
+            appContextRef = null
+            storage = testStorage
+            debounceMap.clear()
+            loadFromStorage(testStorage)
+            seedCuratedCatalog(installedPackages = emptySet())
+            isInitialized = true
+        }
+    }
+
+    private fun loadFromStorage(store: TaskStorage) {
+        tasksList.clear()
+        tasksList.addAll(store.loadTasks())
+
+        enabledWhitelistPackages.clear()
+        enabledWhitelistPackages.addAll(
+            store.loadEnabledWhitelistPackages().filterNot { isBlockedSystemPackage(it) }
+        )
+
+        senderFilterRules.clear()
+        senderFilterRules.addAll(store.loadSenderFilterRules())
+    }
+
+    private fun seedCuratedCatalog(installedPackages: Set<String>) {
+        for (spec in curatedApps) {
+            val existing = whitelistCatalog[spec.packageName]
+            whitelistCatalog[spec.packageName] = AppWhitelistItem(
+                packageName = spec.packageName,
+                appName = existing?.appName ?: spec.defaultName,
+                isEnabled = enabledWhitelistPackages.contains(spec.packageName),
+                iconName = spec.iconName,
+                isCommonApp = true,
+                isInstalled = installedPackages.contains(spec.packageName)
+            )
+        }
+    }
+
+    /**
+     * Dynamically queries installed launcher apps on the device and merges them with curated apps.
+     * Newly discovered apps always default to OFF (isEnabled = false).
+     */
+    fun refreshInstalledApps(context: Context) {
+        val pm = context.packageManager
+        val installedSet = HashSet<String>()
+        val discovered = LinkedHashMap<String, String>()
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolveInfos = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    launcherIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+            }
+        }.getOrDefault(emptyList())
+
+        for (info in resolveInfos) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (isBlockedSystemPackage(pkg)) continue
+            installedSet.add(pkg)
+            if (!discovered.containsKey(pkg)) {
+                val label = runCatching { info.loadLabel(pm).toString() }.getOrNull()
+                    ?.trim()
+                    .orEmpty()
+                discovered[pkg] = label.ifEmpty { pkg }
+            }
+        }
+
+        whitelistCatalog.clear()
+
+        // 1. Always include curated common apps so they are easy to find/test
+        for (spec in curatedApps) {
+            val resolvedName = discovered[spec.packageName] ?: spec.defaultName
+            whitelistCatalog[spec.packageName] = AppWhitelistItem(
+                packageName = spec.packageName,
+                appName = resolvedName,
+                isEnabled = enabledWhitelistPackages.contains(spec.packageName),
+                iconName = spec.iconName,
+                isCommonApp = true,
+                isInstalled = installedSet.contains(spec.packageName)
+            )
+        }
+
+        // 2. Add all other installed user apps (default OFF unless already enabled by user)
+        for ((pkg, label) in discovered) {
+            if (whitelistCatalog.containsKey(pkg)) continue
+            whitelistCatalog[pkg] = AppWhitelistItem(
+                packageName = pkg,
+                appName = label,
+                isEnabled = enabledWhitelistPackages.contains(pkg),
+                iconName = "ic_app",
+                isCommonApp = false,
+                isInstalled = true
+            )
+        }
+
+        // 3. Preserve any previously enabled package even if not in launcher list
+        for (pkg in enabledWhitelistPackages) {
+            if (!whitelistCatalog.containsKey(pkg) && !isBlockedSystemPackage(pkg)) {
+                val label = resolveLabelFromPackageManager(context, pkg) ?: pkg
+                whitelistCatalog[pkg] = AppWhitelistItem(
+                    packageName = pkg,
+                    appName = label,
+                    isEnabled = true,
+                    iconName = "ic_app",
+                    isCommonApp = false,
+                    isInstalled = installedSet.contains(pkg)
+                )
+            }
+        }
+    }
+
+    private fun resolveLabelFromPackageManager(context: Context, packageName: String): String? {
+        return runCatching {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(appInfo)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    fun resolveAppName(context: Context?, packageName: String): String {
+        whitelistCatalog[packageName]?.appName?.let { return it }
+        curatedApps.find { it.packageName == packageName }?.defaultName?.let { return it }
+        if (context != null) {
+            resolveLabelFromPackageManager(context, packageName)?.let { return it }
+        }
+        return packageName
+    }
+
+    private fun isBlockedSystemPackage(packageName: String): Boolean {
+        return packageName == ownPackageName ||
+            packageName == "com.example.finalproject" ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.android.settings"
+    }
 
     fun registerListener(listener: () -> Unit) {
         listeners.add(listener)
@@ -48,10 +259,24 @@ object TaskRepository {
     }
 
     private fun notifyListeners() {
-        mainHandler.post {
+        val handler = mainHandlerOrNull()
+        if (handler != null) {
+            handler.post {
+                for (listener in listeners) {
+                    listener.invoke()
+                }
+            }
+        } else {
             for (listener in listeners) {
                 listener.invoke()
             }
+        }
+    }
+
+    fun saveTasks() {
+        storage?.saveTasks(tasksList.toList())
+        appContextRef?.let { ctx ->
+            runCatching { TodoWidgetProvider.requestWidgetUpdate(ctx) }
         }
     }
 
@@ -59,78 +284,134 @@ object TaskRepository {
 
     fun getTaskById(taskId: String): TaskEvent? = tasksList.find { it.id == taskId }
 
-    fun getPendingTasks(): List<TaskEvent> = tasksList.filter { it.status == TaskStatus.PENDING }
+    fun getPendingTasks(): List<TaskEvent> = tasksList
+        .filter { it.status == TaskStatus.PENDING }
+        .sortedByDescending { it.isPriority }
+
+    fun getPriorityPendingCount(): Int = tasksList
+        .count { it.status == TaskStatus.PENDING && it.isPriority }
 
     fun getScheduledActiveTasks(): List<TaskEvent> = tasksList
         .filter { (it.status == TaskStatus.CALENDAR_ADDED || it.status == TaskStatus.TODO_SAVED) && !it.isCompleted }
-        .sortedBy { it.startTimeMillis }
+        .sortedWith(compareByDescending<TaskEvent> { it.isPriority }.thenBy { it.startTimeMillis })
 
     fun getCompletedTasks(): List<TaskEvent> = tasksList
         .filter { (it.status == TaskStatus.CALENDAR_ADDED || it.status == TaskStatus.TODO_SAVED) && it.isCompleted }
         .sortedByDescending { it.completedAt ?: it.createdAt }
 
-    fun getWhitelistItems(): List<AppWhitelistItem> = whitelistOrder.mapNotNull { whitelistMap[it] }
+    /**
+     * Returns whitelist items sorted cleanly:
+     * 1. Enabled apps first
+     * 2. Curated common communication apps
+     * 3. Remaining installed apps alphabetically
+     */
+    fun getWhitelistItems(): List<AppWhitelistItem> {
+        return whitelistCatalog.values
+            .map { item -> item.copy(isEnabled = enabledWhitelistPackages.contains(item.packageName)) }
+            .sortedWith(
+                compareByDescending<AppWhitelistItem> { it.isEnabled }
+                    .thenByDescending { it.isCommonApp }
+                    .thenBy { curatedOrderMap[it.packageName] ?: Int.MAX_VALUE }
+                    .thenBy { it.appName.lowercase() }
+            )
+    }
+
+    fun getEnabledWhitelistCount(): Int = enabledWhitelistPackages.size
 
     fun isPackageWhitelisted(packageName: String): Boolean {
-        if (packageName == "com.example.finalproject" || packageName == "android" || packageName.startsWith("com.android.")) {
+        if (isBlockedSystemPackage(packageName)) {
             return false
         }
-        return whitelistMap[packageName]?.isEnabled == true
+        return enabledWhitelistPackages.contains(packageName)
     }
 
     fun setPackageWhitelisted(packageName: String, enabled: Boolean) {
-        whitelistMap[packageName]?.isEnabled = enabled
+        if (isBlockedSystemPackage(packageName)) return
+        if (enabled) {
+            enabledWhitelistPackages.add(packageName)
+        } else {
+            enabledWhitelistPackages.remove(packageName)
+        }
+        whitelistCatalog[packageName]?.isEnabled = enabled
+        storage?.saveEnabledWhitelistPackages(enabledWhitelistPackages.toSet())
         notifyListeners()
     }
 
-    // Sender / Source Filter Rules
-    private val senderFilterRules = CopyOnWriteArrayList<com.example.finalproject.model.SenderFilterRule>().apply {
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "jp.naver.line.android", sourceApp = "LINE", senderKeyword = "雅婷"))
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "jp.naver.line.android", sourceApp = "LINE", senderKeyword = "品牌營運長"))
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "com.google.android.gm", sourceApp = "Gmail", senderKeyword = "籌備組"))
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "com.google.android.gm", sourceApp = "Gmail", senderKeyword = "Sarah"))
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "com.instagram.android", sourceApp = "Instagram", senderKeyword = "design_studio"))
-        add(com.example.finalproject.model.SenderFilterRule(packageName = "com.instagram.android", sourceApp = "Instagram", senderKeyword = "Alex"))
-    }
+    fun getSenderFilterRules(): List<SenderFilterRule> = senderFilterRules.toList()
 
-    fun getSenderFilterRules(): List<com.example.finalproject.model.SenderFilterRule> = senderFilterRules.toList()
-
-    fun addSenderFilterRule(rule: com.example.finalproject.model.SenderFilterRule) {
+    fun addSenderFilterRule(rule: SenderFilterRule) {
         senderFilterRules.add(rule)
+        storage?.saveSenderFilterRules(senderFilterRules.toList())
         notifyListeners()
     }
 
     fun removeSenderFilterRule(ruleId: String) {
-        senderFilterRules.removeAll { it.id == ruleId }
-        notifyListeners()
+        if (senderFilterRules.removeAll { it.id == ruleId }) {
+            storage?.saveSenderFilterRules(senderFilterRules.toList())
+            notifyListeners()
+        }
     }
 
     /**
-     * Checks if the sender name matches the user's configured Sender Filter Rules for this app.
-     * If NO rules are configured/enabled for this package -> capture all senders by default.
-     * If rules ARE configured/enabled -> only capture if sender contains at least one enabled keyword.
+     * Checks if the sender name matches the user's configured ALLOW rules for this app.
+     * - First requires the package to be explicitly enabled in the whitelist (default OFF).
+     * - If NO ALLOW rules are configured for this package -> capture all senders from this whitelisted app.
+     * - If ALLOW rules ARE configured -> only capture if sender contains at least one enabled ALLOW keyword.
      */
     fun isSenderAllowed(packageName: String, senderName: String): Boolean {
         if (!isPackageWhitelisted(packageName)) return false
 
-        val activeRulesForApp = senderFilterRules.filter {
-            it.isEnabled && (it.packageName == packageName || it.packageName == "ALL" || packageName.lowercase().contains(it.sourceApp.lowercase()))
+        val activeAllowRules = senderFilterRules.filter {
+            it.isEnabled &&
+                it.mode == FilterRuleMode.ALLOW &&
+                (it.packageName == packageName || it.packageName == "ALL")
         }
 
-        if (activeRulesForApp.isEmpty()) {
-            return true // Default capture all senders if no specific sender rule defined
+        if (activeAllowRules.isEmpty()) {
+            return true
         }
 
-        return activeRulesForApp.any { rule ->
+        return activeAllowRules.any { rule ->
             senderName.contains(rule.senderKeyword, ignoreCase = true)
         }
     }
 
     /**
-     * Buffer notification with 5-8 second debounce window per sender
+     * Returns the matched exclusion keyword if sender or text hits an active EXCLUDE rule.
+     */
+    fun findMatchingExcludeKeyword(packageName: String, senderName: String, text: String): String? {
+        val activeExcludeRules = senderFilterRules.filter {
+            it.isEnabled &&
+                it.mode == FilterRuleMode.EXCLUDE &&
+                (it.packageName == packageName || it.packageName == "ALL")
+        }
+        return activeExcludeRules.firstOrNull { rule ->
+            senderName.contains(rule.senderKeyword, ignoreCase = true) ||
+                text.contains(rule.senderKeyword, ignoreCase = true)
+        }?.senderKeyword
+    }
+
+    /**
+     * Returns true if sender or text matches any active PRIORITY rule for this app.
+     */
+    fun matchesPriorityRule(packageName: String, senderName: String, text: String): Boolean {
+        val activePriorityRules = senderFilterRules.filter {
+            it.isEnabled &&
+                it.mode == FilterRuleMode.PRIORITY &&
+                (it.packageName == packageName || it.packageName == "ALL")
+        }
+        return activePriorityRules.any { rule ->
+            senderName.contains(rule.senderKeyword, ignoreCase = true) ||
+                text.contains(rule.senderKeyword, ignoreCase = true)
+        }
+    }
+
+    /**
+     * Buffers incoming notifications per sender, runs on-device NLP parsing, and silently collects
+     * valid time-bound events into the Pending Inbox without firing popups, sound, or vibration.
      */
     fun onNotificationReceived(
-        context: android.content.Context? = null,
+        context: Context? = null,
         sender: String,
         packageName: String,
         sourceAppName: String,
@@ -138,18 +419,29 @@ object TaskRepository {
         debounceMillis: Long = 1500L,
         onLog: ((String) -> Unit)? = null
     ) {
+        if (!isPackageWhitelisted(packageName)) {
+            onLog?.invoke("［白名單未開啟］「$sourceAppName」尚未開啟監聽白名單，已依隱私保護略過。")
+            return
+        }
+
+        val excludedKeyword = findMatchingExcludeKeyword(packageName, sender, text)
+        if (excludedKeyword != null) {
+            onLog?.invoke("［排除規則攔截］命中排除關鍵字『$excludedKeyword』，已略過此通知。")
+            return
+        }
+
         if (!isSenderAllowed(packageName, sender)) {
-            onLog?.invoke("［來源過濾攔截］發送者『$sender』未符合指定關鍵字過濾規則，忽略此推播。")
+            onLog?.invoke("［來源過濾攔截］發送者『$sender』未符合僅收發送者規則，略過此通知。")
             return
         }
 
         val key = "$packageName:$sender"
         onLog?.invoke("［收到通知片段］來源：$sourceAppName｜發送者：$sender｜內容：\"$text\"")
 
+        val handler = mainHandlerOrNull()
         var bufferItem = debounceMap[key]
         if (bufferItem != null && bufferItem.runnable != null) {
-            // Cancel existing timer (debounce reset)
-            mainHandler.removeCallbacks(bufferItem.runnable!!)
+            handler?.removeCallbacks(bufferItem.runnable!!)
             bufferItem.textBuilder.append(" ").append(text)
             onLog?.invoke("［防抖機制觸發］檢測到同發送者連續訊息，自動合併內文中...")
         } else {
@@ -161,30 +453,90 @@ object TaskRepository {
         val runnable = Runnable {
             val combinedText = bufferItem.textBuilder.toString()
             debounceMap.remove(key)
-            onLog?.invoke("［NLP 語意引擎啟動］邊緣計算中，檢測時間與任務名稱...")
+
+            val combinedExcluded = findMatchingExcludeKeyword(packageName, sender, combinedText)
+            if (combinedExcluded != null) {
+                onLog?.invoke("［排除規則攔截］合併後命中排除關鍵字『$combinedExcluded』，已略過。")
+                return@Runnable
+            }
+
+            onLog?.invoke("［本機語意解析］邊緣運算中，擷取日期時間與事件...")
 
             val event = NlpTemporalParser.parse(sender, combinedText, sourceAppName)
+            if (event.isNoise) {
+                onLog?.invoke("［雜訊過濾］偵測為${event.noiseReason}，已自動略過，不納入待確認清單。")
+                return@Runnable
+            }
             if (event.isQuestion) {
-                onLog?.invoke("［問句過濾］偵測為疑問／確認語句（如「可以開會嗎」），自動過濾略過，不納入行程卡片！")
+                onLog?.invoke("［問句過濾］偵測為疑問／確認語句，已自動略過，不納入待確認清單。")
                 return@Runnable
             }
             if (!event.hasTimeInfo) {
-                onLog?.invoke("［時間語意過濾］訊息內文不包含任何有效時間或死線資訊（如一般聊天對話），自動過濾略過，不跳出懸浮快訊！")
+                onLog?.invoke("［無時間資訊］訊息未包含明確日期或截止時間，已自動略過。")
                 return@Runnable
             }
 
-            tasksList.add(0, event) // insert at top
-            onLog?.invoke("［解析成功］標題: 「${event.title}」｜時間: ${event.formattedTimeText}")
-
-            context?.let { ctx ->
-                com.example.finalproject.util.NotificationHelper.showHeadsUpNotification(ctx, event)
+            // Apply priority tagging if matched
+            if (matchesPriorityRule(packageName, sender, combinedText)) {
+                event.isPriority = true
             }
+
+            // Silent Inbox mode: quietly store & persist without triggering heads-up popup or vibration
+            tasksList.add(0, event)
+            saveTasks()
+            val priorityTag = if (event.isPriority) "［★ 優先置頂］" else ""
+            onLog?.invoke("［安靜收入待確認清單］$priorityTag 標題: 「${event.title}」｜時間: ${event.formattedTimeText}（無彈窗／無震動干擾）")
 
             notifyListeners()
         }
 
         bufferItem.runnable = runnable
-        mainHandler.postDelayed(runnable, debounceMillis)
+        if (handler != null && debounceMillis > 0L) {
+            handler.postDelayed(runnable, debounceMillis)
+        } else {
+            runnable.run()
+        }
+    }
+
+    /**
+     * Imports user-pasted text or on-device OCR text directly into the silent Pending Inbox.
+     * Unlike passive notification capture, manual import preserves the item even when no explicit
+     * date/time is detected so the user can adjust time on the detail screen.
+     */
+    fun importManualText(
+        rawText: String,
+        sourceAppName: String = "手動匯入",
+        senderName: String = "手動匯入"
+    ): TaskEvent? {
+        val cleaned = rawText.trim()
+        if (cleaned.isEmpty()) return null
+
+        val parsed = NlpTemporalParser.parse(senderName, cleaned, sourceAppName)
+        val event = if (parsed.hasTimeInfo) {
+            parsed
+        } else {
+            val fallbackTitle = parsed.title.takeIf { it.isNotBlank() && it != "待辦工作事項" }
+                ?: cleaned.lineSequence().firstOrNull { it.isNotBlank() }?.take(40)?.trim()
+                ?: "待確認事項"
+            parsed.copy(
+                title = fallbackTitle,
+                hasTimeInfo = false,
+                isQuestion = false,
+                isNoise = false,
+                noiseReason = "",
+                note = "未偵測到明確時間，可點選編輯調整",
+                category = NlpTemporalParser.classifyCategory(senderName, cleaned)
+            )
+        }
+
+        if (matchesPriorityRule("ALL", senderName, cleaned)) {
+            event.isPriority = true
+        }
+
+        tasksList.add(0, event)
+        saveTasks()
+        notifyListeners()
+        return event
     }
 
     fun updateTaskStatus(taskId: String, newStatus: TaskStatus) {
@@ -195,6 +547,7 @@ object TaskRepository {
                 task.isCompleted = false
                 task.completedAt = null
             }
+            saveTasks()
             notifyListeners()
         }
     }
@@ -204,6 +557,7 @@ object TaskRepository {
         if (task != null) {
             task.isCompleted = completed
             task.completedAt = if (completed) System.currentTimeMillis() else null
+            saveTasks()
             notifyListeners()
         }
     }
@@ -214,7 +568,8 @@ object TaskRepository {
         startTimeMillis: Long,
         endTimeMillis: Long,
         formattedTimeText: String,
-        note: String
+        note: String,
+        category: TaskCategory? = null
     ) {
         val task = tasksList.find { it.id == taskId }
         if (task != null) {
@@ -223,12 +578,17 @@ object TaskRepository {
             task.endTimeMillis = endTimeMillis
             task.formattedTimeText = formattedTimeText
             task.note = note
+            if (category != null) {
+                task.category = category
+            }
+            saveTasks()
             notifyListeners()
         }
     }
 
     fun deleteTask(taskId: String) {
         if (tasksList.removeAll { it.id == taskId }) {
+            saveTasks()
             notifyListeners()
         }
     }
@@ -238,6 +598,7 @@ object TaskRepository {
         tasksList.removeAll { it.isCompleted }
         val removed = before - tasksList.size
         if (removed > 0) {
+            saveTasks()
             notifyListeners()
         }
         return removed
@@ -245,6 +606,7 @@ object TaskRepository {
 
     fun clearAllTasks() {
         tasksList.clear()
+        saveTasks()
         notifyListeners()
     }
 }

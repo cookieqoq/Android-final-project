@@ -7,19 +7,20 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.finalproject.databinding.ActivityTaskDetailBinding
+import com.example.finalproject.model.TaskCategory
 import com.example.finalproject.model.TaskStatus
 import com.example.finalproject.repository.TaskRepository
 import com.example.finalproject.util.CalendarHelper
 import com.example.finalproject.util.PomodoroTimerManager
+import com.example.finalproject.util.TaskShareHelper
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-class TaskDetailActivity : AppCompatActivity() {
+class TaskDetailActivity : BaseFontScaleActivity() {
 
     companion object {
         const val EXTRA_TASK_ID = "extra_task_id"
@@ -54,6 +55,7 @@ class TaskDetailActivity : AppCompatActivity() {
             insets
         }
 
+        TaskRepository.init(this)
         val id = intent.getStringExtra(EXTRA_TASK_ID)
         val task = id?.let { TaskRepository.getTaskById(it) }
         if (id == null || task == null) {
@@ -68,6 +70,7 @@ class TaskDetailActivity : AppCompatActivity() {
         binding.etDetailNote.setText(task.note)
         binding.tvDetailSourceInfo.text = "${task.sourceApp} · ${task.sender}"
         binding.tvDetailOriginalQuote.text = "「${task.originalText}」"
+        selectCategoryChip(task.category)
 
         selectedCal.timeInMillis = task.startTimeMillis
         refreshDateTimeButtons()
@@ -123,6 +126,14 @@ class TaskDetailActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnShareTask.setOnClickListener {
+            if (saveCurrentChanges()) {
+                TaskRepository.getTaskById(taskId)?.let { updated ->
+                    TaskShareHelper.shareTask(this, updated)
+                }
+            }
+        }
+
         binding.btnDeleteTask.setOnClickListener {
             PomodoroTimerManager.stopIfActive(this, taskId)
             TaskRepository.deleteTask(taskId)
@@ -153,8 +164,29 @@ class TaskDetailActivity : AppCompatActivity() {
             startTimeMillis = startMillis,
             endTimeMillis = endMillis,
             formattedTimeText = formattedTime,
-            note = newNote
+            note = newNote,
+            category = getSelectedCategory()
         )
         return true
+    }
+
+    private fun selectCategoryChip(category: TaskCategory) {
+        when (category) {
+            TaskCategory.WORK -> binding.chipCatWork.isChecked = true
+            TaskCategory.STUDY -> binding.chipCatStudy.isChecked = true
+            TaskCategory.MEDICAL -> binding.chipCatMedical.isChecked = true
+            TaskCategory.COMMUNITY -> binding.chipCatCommunity.isChecked = true
+            TaskCategory.ERRAND -> binding.chipCatErrand.isChecked = true
+            TaskCategory.GENERAL -> binding.chipCatGeneral.isChecked = true
+        }
+    }
+
+    private fun getSelectedCategory(): TaskCategory = when {
+        binding.chipCatWork.isChecked -> TaskCategory.WORK
+        binding.chipCatStudy.isChecked -> TaskCategory.STUDY
+        binding.chipCatMedical.isChecked -> TaskCategory.MEDICAL
+        binding.chipCatCommunity.isChecked -> TaskCategory.COMMUNITY
+        binding.chipCatErrand.isChecked -> TaskCategory.ERRAND
+        else -> TaskCategory.GENERAL
     }
 }

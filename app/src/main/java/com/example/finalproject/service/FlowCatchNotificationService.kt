@@ -7,19 +7,30 @@ import com.example.finalproject.repository.TaskRepository
 
 class FlowCatchNotificationService : NotificationListenerService() {
 
+    override fun onCreate() {
+        super.onCreate()
+        TaskRepository.init(applicationContext)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
         if (sbn == null) return
 
         val packageName = sbn.packageName ?: return
 
-        // Ignore FlowCatch's own notifications to prevent infinite self-triggering loop!
-        if (packageName == applicationContext.packageName || packageName == "com.example.finalproject") {
+        // Ignore FlowCatch's own notifications and core Android system notifications
+        if (packageName == applicationContext.packageName ||
+            packageName == "com.example.finalproject" ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.android.settings"
+        ) {
             return
         }
 
-        // Ignore Android system notifications
-        if (packageName == "android" || packageName.startsWith("com.android.")) {
+        // Ensure repository is initialized and strictly enforce default-off whitelist BEFORE reading content
+        TaskRepository.init(applicationContext)
+        if (!TaskRepository.isPackageWhitelisted(packageName)) {
             return
         }
 
@@ -29,20 +40,15 @@ class FlowCatchNotificationService : NotificationListenerService() {
 
         if (text.isBlank()) return
 
-        // Check package whitelist and specific sender rules
+        // Check specific sender rules if configured
         if (!TaskRepository.isSenderAllowed(packageName, title)) {
             return
         }
 
-        // Map package name to readable source app name
-        val sourceAppName = when (packageName) {
-            "jp.naver.line.android" -> "LINE"
-            "com.google.android.gm" -> "Gmail"
-            "com.instagram.android" -> "Instagram"
-            else -> packageName
-        }
+        // Dynamically resolve readable source app name
+        val sourceAppName = TaskRepository.resolveAppName(this, packageName)
 
-        // Send to debouncer & NLP engine
+        // Send to debouncer & on-device NLP engine (silently collected into Pending Inbox)
         TaskRepository.onNotificationReceived(
             context = this,
             sender = title,

@@ -173,11 +173,85 @@
                             tools:text="⏰ 15:00" />
                     </LinearLayout>
 
-                    <!-- Note -->
+                    <!-- Category Chips -->
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
+                        android:text="分類標籤"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:scrollbars="none">
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupDetailCategory"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleLine="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatGeneral"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="一般"
+                                app:chipCornerRadius="2dp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatWork"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="打工排班"
+                                app:chipCornerRadius="2dp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatStudy"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="學業專題"
+                                app:chipCornerRadius="2dp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatMedical"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="醫療領藥"
+                                app:chipCornerRadius="2dp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatCommunity"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="社區志工"
+                                app:chipCornerRadius="2dp" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipCatErrand"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="生活取貨"
+                                app:chipCornerRadius="2dp" />
+                        </com.google.android.material.chip.ChipGroup>
+                    </HorizontalScrollView>
+
+                    <!-- Note -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
                         android:text="備註（顯示於待辦清單任務下方小字）"
                         android:textColor="@color/text_secondary"
                         android:textSize="12.5sp"
@@ -199,7 +273,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="top|start"
-                            android:hint="例如：準備兩版配色提案、寄 PDF 給客戶..."
+                            android:hint="例如：帶健保卡、提早 10 分鐘到..."
                             android:minLines="3"
                             android:textColor="@color/text_primary"
                             android:textSize="14sp" />
@@ -273,25 +347,38 @@
                     android:layout_weight="1"
                     android:text="📅 寫入日曆"
                     android:textColor="@color/brand_primary"
-                    android:textSize="13sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold"
                     app:cornerRadius="2dp"
                     app:strokeColor="@color/brand_primary_border"
                     app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDeleteTask"
+                    android:id="@+id/btnShareTask"
                     style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="44dp"
                     android:layout_marginStart="8dp"
-                    android:text="刪除此任務"
-                    android:textColor="@color/accent_danger"
-                    android:textSize="13sp"
+                    android:layout_weight="1"
+                    android:text="分享給家人"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
                     app:cornerRadius="2dp"
                     app:strokeColor="@color/border_subtle"
                     app:strokeWidth="1dp" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeleteTask"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:text="刪除此任務"
+                android:textColor="@color/accent_danger"
+                android:textSize="13sp"
+                app:cornerRadius="2dp" />
 
         </LinearLayout>
     </ScrollView>

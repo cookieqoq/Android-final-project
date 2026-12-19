@@ -10,6 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.example.finalproject.R
 import com.example.finalproject.databinding.ItemTodoTaskBinding
+import com.example.finalproject.model.TaskCategory
 import com.example.finalproject.model.TaskEvent
 import com.example.finalproject.model.TaskStatus
 import com.example.finalproject.util.PomodoroTimerManager
@@ -68,14 +69,39 @@ class TodoTaskAdapter(
             // Branded mini square app tag
             val appColorRes = when (task.sourceApp.uppercase()) {
                 "LINE" -> R.color.app_line
+                "DISCORD" -> R.color.brand_primary
                 "GMAIL" -> R.color.app_gmail
                 "INSTAGRAM" -> R.color.app_instagram
-                else -> R.color.text_muted
+                "簡訊" -> R.color.accent_emerald
+                else -> R.color.text_secondary
             }
             ViewCompat.setBackgroundTintList(
                 binding.tvTodoSourceApp,
                 ColorStateList.valueOf(ContextCompat.getColor(context, appColorRes))
             )
+
+            // Subtle category badge when categorized
+            if (task.category != TaskCategory.GENERAL) {
+                binding.tvTodoCategoryBadge.visibility = View.VISIBLE
+                binding.tvTodoCategoryBadge.text = task.category.label
+                ViewCompat.setBackgroundTintList(
+                    binding.tvTodoCategoryBadge,
+                    ColorStateList.valueOf(ContextCompat.getColor(context, R.color.surface_subtle))
+                )
+            } else {
+                binding.tvTodoCategoryBadge.visibility = View.GONE
+            }
+
+            // Priority badge when tagged important
+            if (task.isPriority && !completed) {
+                binding.tvTodoPriorityBadge.visibility = View.VISIBLE
+                ViewCompat.setBackgroundTintList(
+                    binding.tvTodoPriorityBadge,
+                    ColorStateList.valueOf(ContextCompat.getColor(context, R.color.pomodoro_soft))
+                )
+            } else {
+                binding.tvTodoPriorityBadge.visibility = View.GONE
+            }
 
             // Type badge (Calendar vs To-Do)
             val (typeText, typeBgRes, typeTextRes) = if (task.status == TaskStatus.CALENDAR_ADDED) {

@@ -28,6 +28,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
+        TaskRepository.init(context.applicationContext)
 
         when (intent.action) {
             ACTION_PAUSE_POMODORO -> {

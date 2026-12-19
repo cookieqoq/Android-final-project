@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.example.finalproject.R
 import com.example.finalproject.databinding.ItemMicroCommitCardBinding
+import com.example.finalproject.model.TaskCategory
 import com.example.finalproject.model.TaskEvent
 import com.example.finalproject.model.TaskStatus
 
@@ -16,7 +17,8 @@ class TaskCardAdapter(
     private var tasks: List<TaskEvent>,
     private val onAddCalendarClicked: (TaskEvent) -> Unit,
     private val onSaveTodoClicked: (TaskEvent) -> Unit,
-    private val onIgnoreClicked: (TaskEvent) -> Unit
+    private val onIgnoreClicked: (TaskEvent) -> Unit,
+    private val onCardClicked: (TaskEvent) -> Unit = {}
 ) : RecyclerView.Adapter<TaskCardAdapter.TaskViewHolder>() {
 
     fun updateTasks(newTasks: List<TaskEvent>) {
@@ -51,12 +53,41 @@ class TaskCardAdapter(
             // Branded Source App Pill Styling
             val chipColorRes = when (task.sourceApp.uppercase()) {
                 "LINE" -> R.color.app_line
+                "DISCORD" -> R.color.brand_primary
                 "GMAIL" -> R.color.app_gmail
                 "INSTAGRAM" -> R.color.app_instagram
-                else -> R.color.text_muted
+                "簡訊" -> R.color.accent_emerald
+                else -> R.color.text_secondary
             }
             binding.chipSourceApp.chipBackgroundColor =
                 ColorStateList.valueOf(ContextCompat.getColor(context, chipColorRes))
+
+            // Subtle category tag (only shown when auto-classified into a specific category)
+            if (task.category != TaskCategory.GENERAL) {
+                binding.tvCategoryBadge.visibility = View.VISIBLE
+                binding.tvCategoryBadge.text = task.category.label
+                ViewCompat.setBackgroundTintList(
+                    binding.tvCategoryBadge,
+                    ColorStateList.valueOf(ContextCompat.getColor(context, R.color.surface_card))
+                )
+            } else {
+                binding.tvCategoryBadge.visibility = View.GONE
+            }
+
+            // Priority indicator (clean tonal badge + subtle border highlight)
+            if (task.isPriority) {
+                binding.tvPriorityBadge.visibility = View.VISIBLE
+                ViewCompat.setBackgroundTintList(
+                    binding.tvPriorityBadge,
+                    ColorStateList.valueOf(ContextCompat.getColor(context, R.color.pomodoro_soft))
+                )
+                binding.cardPendingItem.strokeColor =
+                    ContextCompat.getColor(context, R.color.pomodoro_border)
+            } else {
+                binding.tvPriorityBadge.visibility = View.GONE
+                binding.cardPendingItem.strokeColor =
+                    ContextCompat.getColor(context, R.color.border_subtle)
+            }
 
             // Soft Tonal Pill Status Badge Styling
             val (badgeText, badgeBgRes, badgeTextRes, showActions) = when (task.status) {
@@ -104,6 +135,10 @@ class TaskCardAdapter(
 
             binding.btnIgnore.setOnClickListener {
                 onIgnoreClicked(task)
+            }
+
+            binding.cardPendingItem.setOnClickListener {
+                onCardClicked(task)
             }
         }
     }

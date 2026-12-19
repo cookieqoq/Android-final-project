@@ -266,6 +266,7 @@ object PomodoroTimerManager {
                         stopTickerInternal()
                         timerState = TimerState.WORK_FINISHED_PROMPT
                         promptEventToken += 1L
+                        TaskRepository.saveTasks()
 
                         appContext?.let { ctx ->
                             PomodoroAlertHelper.triggerPhaseAlert(
@@ -290,6 +291,7 @@ object PomodoroTimerManager {
                         stopTickerInternal()
                         activeTaskId = null
                         timerState = TimerState.IDLE
+                        TaskRepository.saveTasks()
 
                         appContext?.let { ctx ->
                             PomodoroAlertHelper.triggerPhaseAlert(
@@ -341,6 +343,7 @@ object PomodoroTimerManager {
 
         stopTickerInternal()
         timerState = TimerState.PAUSED
+        TaskRepository.saveTasks()
         if (context != null) {
             appContext = context.applicationContext
         }
@@ -360,6 +363,7 @@ object PomodoroTimerManager {
                 task.pomodoroRemainingSeconds = defaultWorkSeconds
             }
         }
+        TaskRepository.saveTasks()
         activeTaskId = null
         timerState = TimerState.IDLE
         currentPhase = PomodoroPhase.WORK

@@ -86,6 +86,27 @@
                     app:backgroundTint="@color/accent_amber"
                     app:cornerRadius="2dp" />
 
+                <!-- Quick Manual / Screenshot Import Button -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnQuickImport"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="6dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="0dp"
+                    android:text="＋ 匯入"
+                    android:textColor="@color/brand_primary_dark"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="2dp"
+                    app:strokeColor="@color/brand_primary_border"
+                    app:strokeWidth="1dp" />
+
                 <!-- Settings Gear Button -->
                 <ImageButton
                     android:id="@+id/btnOpenSettings"
@@ -102,7 +123,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="零手動行程捕獲 · LINE / Gmail / Instagram 語意助理"
+                android:text="安靜待確認收件匣 · 本機端隱私解析"
                 android:textColor="@color/text_muted"
                 android:textSize="12.5sp" />
 
@@ -197,6 +218,7 @@
                             android:textSize="22sp" />
 
                         <TextView
+                            android:id="@+id/tvEmptyPendingTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="14dp"
@@ -206,14 +228,32 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tvEmptyPendingSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:gravity="center"
                             android:lineSpacingExtra="3dp"
-                            android:text="系統會自動偵測 LINE、Gmail、Instagram 通知，\n或前往「模擬沙盒」立即測試語意解析。"
+                            android:text="開啟白名單的 App 收到含時間的通知時，\n將安靜收納於此，不會彈窗或震動打擾。"
                             android:textColor="@color/text_muted"
                             android:textSize="13sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnEmptyOpenWhitelist"
+                            style="@style/Widget.Material3.Button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="14dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="前往開啟白名單"
+                            android:textColor="@color/white"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            android:visibility="gone"
+                            app:backgroundTint="@color/brand_primary"
+                            app:cornerRadius="2dp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -306,7 +346,7 @@
                                     android:id="@+id/etSimSender"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:text="LINE 專案窗口 – 雅婷"
+                                    android:text="文化路餐飲打工排班群"
                                     android:textSize="14sp" />
                             </com.google.android.material.textfield.TextInputLayout>
 
@@ -340,6 +380,14 @@
                                         android:layout_height="wrap_content"
                                         android:checked="true"
                                         android:text="LINE"
+                                        app:chipCornerRadius="2dp" />
+
+                                    <com.google.android.material.chip.Chip
+                                        android:id="@+id/chipAppDiscord"
+                                        style="@style/Widget.Material3.Chip.Filter"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Discord"
                                         app:chipCornerRadius="2dp" />
 
                                     <com.google.android.material.chip.Chip
@@ -453,10 +501,78 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="點擊任務可編輯備註與到期日"
+                        android:text="點擊任務可編輯與分享"
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
                 </LinearLayout>
+
+                <!-- Clean Single-Row Category Filter (hidden when list is empty) -->
+                <HorizontalScrollView
+                    android:id="@+id/scrollCategoryFilter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupCategoryFilter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:selectionRequired="true"
+                        app:singleLine="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterAll"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:text="全部"
+                            app:chipCornerRadius="2dp" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterWork"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="打工排班"
+                            app:chipCornerRadius="2dp" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterStudy"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="學業專題"
+                            app:chipCornerRadius="2dp" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterMedical"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="醫療領藥"
+                            app:chipCornerRadius="2dp" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterCommunity"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="社區志工"
+                            app:chipCornerRadius="2dp" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterErrand"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="生活取貨"
+                            app:chipCornerRadius="2dp" />
+                    </com.google.android.material.chip.ChipGroup>
+                </HorizontalScrollView>
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/tvEmptyScheduled"

@@ -3,19 +3,23 @@ package com.example.finalproject
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.method.ScrollingMovementMethod
 import android.view.View
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.finalproject.databinding.ActivityMainBinding
+import com.example.finalproject.databinding.DialogQuickImportBinding
+import com.example.finalproject.model.TaskCategory
 import com.example.finalproject.model.TaskStatus
 import com.example.finalproject.repository.TaskRepository
 import com.example.finalproject.ui.TaskCardAdapter
@@ -24,10 +28,15 @@ import com.example.finalproject.util.CalendarHelper
 import com.example.finalproject.util.NotificationPermissionHelper
 import com.example.finalproject.util.PomodoroTimerManager
 import com.example.finalproject.util.SampleData
+import com.example.finalproject.util.ScreenshotOcrHelper
 import com.google.android.material.chip.Chip
 import com.google.android.material.tabs.TabLayout
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseFontScaleActivity() {
+
+    companion object {
+        const val EXTRA_TARGET_TAB = "extra_target_tab"
+    }
 
     private lateinit var binding: ActivityMainBinding
 
@@ -36,7 +45,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var completedTodoAdapter: TodoTaskAdapter
 
     private var pomodoroPromptDialog: androidx.appcompat.app.AlertDialog? = null
+    private var quickImportDialog: androidx.appcompat.app.AlertDialog? = null
+    private var activeImportBinding: DialogQuickImportBinding? = null
+    private var lastImportUsedOcr: Boolean = false
+    private var selectedCategoryFilter: TaskCategory? = null
     private var lastShownPromptToken: Long = -1L
+
+    private val screenshotPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            if (activeImportBinding == null || quickImportDialog?.isShowing != true) {
+                showQuickImportDialog(initialImageUri = uri)
+            } else {
+                runOcrIntoActiveImportDialog(uri)
+            }
+        }
+    }
 
     private val repoListener: () -> Unit = {
         updateAllViews()
@@ -69,7 +94,8 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        // Create Notification Channel & Load Pomodoro Settings
+        // Initialize local persistence, notification channels & Pomodoro settings
+        TaskRepository.init(this)
         com.example.finalproject.util.NotificationHelper.createNotificationChannel(this)
         PomodoroTimerManager.init(this)
 
@@ -81,6 +107,15 @@ class MainActivity : AppCompatActivity() {
         setupSandboxUI()
         setupPermissionBanner()
         setupSettingsButton()
+        setupCategoryFilter()
+
+        binding.btnQuickImport.setOnClickListener {
+            showQuickImportDialog()
+        }
+
+        binding.btnEmptyOpenWhitelist.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         binding.tvHeaderMiniTimer.setOnClickListener {
             if (PomodoroTimerManager.timerState == PomodoroTimerManager.TimerState.WORK_FINISHED_PROMPT) {
@@ -96,17 +131,39 @@ class MainActivity : AppCompatActivity() {
 
         // Initial view load
         updateAllViews()
+
+        // Handle incoming Android Share Intent or Widget target tab selection
+        applyTargetTabFromIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyTargetTabFromIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun applyTargetTabFromIntent(incomingIntent: Intent?) {
+        val targetTab = incomingIntent?.getIntExtra(EXTRA_TARGET_TAB, -1) ?: -1
+        if (targetTab in 0..3) {
+            binding.tabLayout.getTabAt(targetTab)?.select()
+            incomingIntent?.removeExtra(EXTRA_TARGET_TAB)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         checkPermissionState()
-        updatePomodoroUI()
+        updateAllViews()
     }
 
     override fun onDestroy() {
         pomodoroPromptDialog?.dismiss()
         pomodoroPromptDialog = null
+        quickImportDialog?.dismiss()
+        quickImportDialog = null
+        activeImportBinding = null
         TaskRepository.unregisterListener(repoListener)
         PomodoroTimerManager.unregisterListener(pomodoroListener)
         super.onDestroy()
@@ -131,11 +188,161 @@ class MainActivity : AppCompatActivity() {
     private fun setupPermissionBanner() {
         checkPermissionState()
         binding.btnGrantPermission.setOnClickListener {
-            NotificationPermissionHelper.openNotificationListenerSettings(this)
+            showPrivacyPermissionDialog()
         }
         binding.viewPermissionDot.setOnClickListener {
             Toast.makeText(this, "🟢 系統通知監聽服務：已啟用", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun showPrivacyPermissionDialog() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("開啟通知讀取前，請安心確認")
+            .setMessage(
+                "• 預設全部關閉：未勾選的網銀、健保快易通與私人對話絕不讀取。\n\n" +
+                    "• 純本機端解析：通知文字只留在手機內處理，不上傳任何雲端伺服器。\n\n" +
+                    "• 不影響他處響鈴：絕不關閉其他 App 的聲音與震動，家人急事不漏接。"
+            )
+            .setNegativeButton("稍後再說", null)
+            .setPositiveButton("了解並前往授權") { _, _ ->
+                NotificationPermissionHelper.openNotificationListenerSettings(this)
+            }
+            .show()
+    }
+
+    private fun setupCategoryFilter() {
+        binding.chipGroupCategoryFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull()
+            selectedCategoryFilter = when (checkedId) {
+                R.id.chipFilterWork -> TaskCategory.WORK
+                R.id.chipFilterStudy -> TaskCategory.STUDY
+                R.id.chipFilterMedical -> TaskCategory.MEDICAL
+                R.id.chipFilterCommunity -> TaskCategory.COMMUNITY
+                R.id.chipFilterErrand -> TaskCategory.ERRAND
+                else -> null
+            }
+            updateAllViews()
+        }
+    }
+
+    private fun handleIncomingShareIntent(incomingIntent: Intent?) {
+        if (incomingIntent?.action != Intent.ACTION_SEND) return
+        val mimeType = incomingIntent.type ?: return
+        when {
+            mimeType.startsWith("text/") -> {
+                val sharedText = incomingIntent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                if (sharedText.isNotEmpty()) {
+                    showQuickImportDialog(initialText = sharedText)
+                }
+            }
+            mimeType.startsWith("image/") -> {
+                val imageUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    incomingIntent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    incomingIntent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (imageUri != null) {
+                    showQuickImportDialog(initialImageUri = imageUri)
+                }
+            }
+        }
+        // Prevent re-triggering on configuration recreation
+        incomingIntent.action = Intent.ACTION_MAIN
+    }
+
+    private fun showQuickImportDialog(
+        initialText: String = "",
+        initialImageUri: Uri? = null
+    ) {
+        if (isFinishing || isDestroyed) return
+        quickImportDialog?.dismiss()
+
+        val dialogBinding = DialogQuickImportBinding.inflate(layoutInflater)
+        activeImportBinding = dialogBinding
+        lastImportUsedOcr = initialImageUri != null
+
+        if (initialText.isNotBlank()) {
+            dialogBinding.etImportText.setText(initialText)
+        }
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(dialogBinding.root)
+            .setCancelable(true)
+            .create()
+
+        dialogBinding.btnCloseImport.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialogBinding.btnPickScreenshot.setOnClickListener {
+            screenshotPickerLauncher.launch("image/*")
+        }
+
+        dialogBinding.btnConfirmImport.setOnClickListener {
+            val text = dialogBinding.etImportText.text?.toString()?.trim().orEmpty()
+            if (text.isEmpty()) {
+                Toast.makeText(this, "請貼上文字或先選擇截圖辨識", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val sourceLabel = if (lastImportUsedOcr) "截圖辨識" else "手動匯入"
+            val imported = TaskRepository.importManualText(
+                rawText = text,
+                sourceAppName = sourceLabel,
+                senderName = sourceLabel
+            )
+            if (imported != null) {
+                dialog.dismiss()
+                val msg = if (imported.hasTimeInfo) {
+                    "已解析並加入「待確認」清單"
+                } else {
+                    "已加入「待確認」（未偵測到時間，可點擊編輯）"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                appendLog("［$sourceLabel］已新增「${imported.title}」（${imported.category.label}）")
+                binding.tabLayout.getTabAt(0)?.select()
+            }
+        }
+
+        dialog.setOnDismissListener {
+            if (activeImportBinding === dialogBinding) {
+                activeImportBinding = null
+            }
+        }
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        quickImportDialog = dialog
+        dialog.show()
+
+        if (initialImageUri != null) {
+            runOcrIntoActiveImportDialog(initialImageUri)
+        }
+    }
+
+    private fun runOcrIntoActiveImportDialog(imageUri: Uri) {
+        val dialogBinding = activeImportBinding ?: return
+        dialogBinding.tvImportOcrStatus.visibility = View.VISIBLE
+        dialogBinding.tvImportOcrStatus.text = "本機截圖文字辨識中..."
+        dialogBinding.btnPickScreenshot.isEnabled = false
+        dialogBinding.btnConfirmImport.isEnabled = false
+
+        ScreenshotOcrHelper.recognizeFromUri(
+            context = this,
+            imageUri = imageUri,
+            onSuccess = { extractedText ->
+                lastImportUsedOcr = true
+                dialogBinding.btnPickScreenshot.isEnabled = true
+                dialogBinding.btnConfirmImport.isEnabled = true
+                dialogBinding.etImportText.setText(extractedText)
+                dialogBinding.etImportText.setSelection(0)
+                dialogBinding.tvImportOcrStatus.text = "已完成本機辨識，可捲動微調後按「加入待確認」"
+            },
+            onError = { errorMsg ->
+                dialogBinding.btnPickScreenshot.isEnabled = true
+                dialogBinding.btnConfirmImport.isEnabled = true
+                dialogBinding.tvImportOcrStatus.text = errorMsg
+            }
+        )
     }
 
     private fun setupSettingsButton() {
@@ -173,6 +380,9 @@ class MainActivity : AppCompatActivity() {
                 TaskRepository.updateTaskStatus(task.id, TaskStatus.IGNORED)
                 Toast.makeText(this, "已略過該條通知", Toast.LENGTH_SHORT).show()
                 appendLog("［使用者動作］略過卡片：標題「${task.title}」")
+            },
+            onCardClicked = { task ->
+                openTaskDetail(task.id)
             }
         )
         binding.rvPendingCards.layoutManager = LinearLayoutManager(this)
@@ -305,6 +515,7 @@ class MainActivity : AppCompatActivity() {
                     binding.etSimText.setText(scenario.messageParts.joinToString(" "))
                     when (scenario.sourceApp.uppercase()) {
                         "LINE" -> binding.chipAppLine.isChecked = true
+                        "DISCORD" -> binding.chipAppDiscord.isChecked = true
                         "GMAIL" -> binding.chipAppGmail.isChecked = true
                         "INSTAGRAM" -> binding.chipAppInstagram.isChecked = true
                     }
@@ -331,6 +542,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getSelectedSourceApp(): Pair<String, String> = when {
+        binding.chipAppDiscord.isChecked -> "Discord" to "com.discord"
         binding.chipAppGmail.isChecked -> "Gmail" to "com.google.android.gm"
         binding.chipAppInstagram.isChecked -> "Instagram" to "com.instagram.android"
         else -> "LINE" to "jp.naver.line.android"
@@ -342,6 +554,16 @@ class MainActivity : AppCompatActivity() {
         packageName: String,
         parts: List<String>
     ) {
+        if (!TaskRepository.isPackageWhitelisted(packageName)) {
+            appendLog("\n［白名單未開啟］「$sourceApp」尚未開啟監聽白名單，請先至設定頁勾選。")
+            Toast.makeText(
+                this,
+                "「$sourceApp」白名單尚未開啟，請先至右上角設定開啟",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
         val initialTaskCount = TaskRepository.getTasks().size
         appendLog("\n=== ▶️ 開始執行通知模擬測試 ===")
         for ((index, part) in parts.withIndex()) {
@@ -364,10 +586,10 @@ class MainActivity : AppCompatActivity() {
         // Auto switch to Tab 0 only if a new task card was actually created
         binding.root.postDelayed({
             if (TaskRepository.getTasks().size > initialTaskCount) {
-                Toast.makeText(this, "🎯 語意解析完成！已為您產出一鍵微確認卡片", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "已安靜收納至「待確認」清單", Toast.LENGTH_SHORT).show()
                 binding.tabLayout.getTabAt(0)?.select()
             } else {
-                Toast.makeText(this, "🛡️ 該訊息已被自動過濾，未納入行程（可查看下方日誌）", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "該訊息已被自動過濾（可查看下方日誌）", Toast.LENGTH_SHORT).show()
             }
         }, (parts.size * 800L) + 1200L)
     }
@@ -381,15 +603,43 @@ class MainActivity : AppCompatActivity() {
         val pendingTasks = TaskRepository.getPendingTasks()
         val scheduledTasks = TaskRepository.getScheduledActiveTasks()
         val completedTasks = TaskRepository.getCompletedTasks()
+        val enabledWhitelistCount = TaskRepository.getEnabledWhitelistCount()
 
-        // Tab 1: Pending Cards
+        // Update Tab labels cleanly with counts when non-zero
+        binding.tabLayout.getTabAt(0)?.text =
+            if (pendingTasks.isNotEmpty()) "待確認 (${pendingTasks.size})" else "待確認"
+        binding.tabLayout.getTabAt(2)?.text =
+            if (scheduledTasks.isNotEmpty()) "待辦清單 (${scheduledTasks.size})" else "待辦清單"
+
+        // Tab 1: Pending Cards (Silent Inbox)
         pendingCardAdapter.updateTasks(pendingTasks)
         binding.tvEmptyPending.visibility = if (pendingTasks.isEmpty()) View.VISIBLE else View.GONE
+        if (pendingTasks.isEmpty()) {
+            if (enabledWhitelistCount == 0) {
+                binding.tvEmptyPendingTitle.text = "尚未開啟 App 白名單"
+                binding.tvEmptyPendingSubtitle.text =
+                    "為保護隱私，通知讀取預設全部關閉。\n請先勾選欲監聽的 App，新行程將安靜收納於此。"
+                binding.btnEmptyOpenWhitelist.visibility = View.VISIBLE
+            } else {
+                binding.tvEmptyPendingTitle.text = "目前尚無待確認行程"
+                binding.tvEmptyPendingSubtitle.text =
+                    "已開啟 $enabledWhitelistCount 個 App 白名單，新通知將安靜收納於此，\n不會彈窗或震動打擾。"
+                binding.btnEmptyOpenWhitelist.visibility = View.GONE
+            }
+        }
 
-        // Tab 3: Dedicated To-Do List Page
-        scheduledTodoAdapter.updateTasks(scheduledTasks)
-        binding.tvScheduledHeader.text = "待辦清單 (${scheduledTasks.size})"
-        binding.tvEmptyScheduled.visibility = if (scheduledTasks.isEmpty()) View.VISIBLE else View.GONE
+        // Tab 3: Dedicated To-Do List Page (with optional minimalist category filter)
+        binding.scrollCategoryFilter.visibility = if (scheduledTasks.isNotEmpty()) View.VISIBLE else View.GONE
+        val filteredScheduledTasks = selectedCategoryFilter?.let { cat ->
+            scheduledTasks.filter { it.category == cat }
+        } ?: scheduledTasks
+        scheduledTodoAdapter.updateTasks(filteredScheduledTasks)
+        binding.tvScheduledHeader.text = if (selectedCategoryFilter != null) {
+            "待辦清單 · ${selectedCategoryFilter!!.label} (${filteredScheduledTasks.size})"
+        } else {
+            "待辦清單 (${scheduledTasks.size})"
+        }
+        binding.tvEmptyScheduled.visibility = if (filteredScheduledTasks.isEmpty()) View.VISIBLE else View.GONE
 
         // Tab 4: Dedicated Completed Page
         completedTodoAdapter.updateTasks(completedTasks)
