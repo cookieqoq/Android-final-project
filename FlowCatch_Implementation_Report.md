@@ -31,13 +31,13 @@
        │                                          │
        ▼                                          ▼
 [ FlowCatchNotificationService ]        [ ScreenshotOcrHelper (ML Kit 中文離線) ]
-  └─ 讀取 extras 前嚴格檢核白名單（預設全關）       │
+  └─ 讀取前檢核白名單＋群組摘要／常駐過濾       │
        │                                          │
        ▼                                          │
 [ 關鍵字規則過濾（優先置頂 / 排除黑名單 / 僅收） ]   │
        │                                          │
        ▼                                          │
-[ Message Debounce 同發送者防抖合併 ]              │
+[ Message Debounce 同發送者防抖合併＋多層去重 ]     │
        └────────────────────┬─────────────────────┘
                             ▼
          [ NlpTemporalParser (本機中/英時間解析＋雜訊過濾＋五大分類) ]
@@ -66,13 +66,13 @@
 | | `app/src/main/java/com/example/finalproject/model/AppWhitelistItem.kt` | 動態探索與精選 App 白名單項目模型（預設 `isEnabled = false`） |
 | | `app/src/main/java/com/example/finalproject/model/SenderFilterRule.kt` | 三模式過濾規則模型（優先標記置頂、排除黑名單、僅收發送者） |
 | **本機語意與過濾引擎** | `app/src/main/java/com/example/finalproject/parser/NlpTemporalParser.kt` | 純 On-Device 中／英文時間日期推算（含「15號前領藥」、「明天晚上6點半」等台灣口語）、早安圖／廣告／閒聊／問句過濾與自動分類 |
-| **背景監聽與資料持久化** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | 繼承 `NotificationListenerService`，排除系統與自家通知，於讀取 `extras` 前即檢核白名單 |
-| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 防抖合併、動態 App 白名單管理、規則過濾、優先置頂排序、待確認／待辦／已完成狀態同步 |
+| **背景監聽與資料持久化** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | 繼承 `NotificationListenerService`，排除系統／自家通知與群組摘要（`FLAG_GROUP_SUMMARY`）／常駐通知，於讀取 `extras` 前即檢核白名單並補全截斷內文 |
+| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 執行緒安全防抖合併、多層通知與待確認任務去重、動態 App 白名單、規則過濾、優先置頂排序與狀態同步 |
 | | `app/src/main/java/com/example/finalproject/repository/LocalTaskStore.kt` | 採暫存檔置換的原子寫檔機制保存 `flowcatch_tasks.json`，並以私有 `SharedPreferences` 儲存設定 |
 | | `app/src/main/java/com/example/finalproject/repository/TaskJsonCodec.kt` | 純 Kotlin 實作任務 JSON 編解碼，無額外第三方套件依賴 |
 | **離線 OCR、分享與日曆** | `app/src/main/java/com/example/finalproject/util/ScreenshotOcrHelper.kt` | 整合 Google ML Kit 中文離線辨識（`text-recognition-chinese 16.0.1`），本機萃取對話／領藥截圖文字 |
 | | `app/src/main/java/com/example/finalproject/util/TaskShareHelper.kt` | 一鍵產生清晰易讀的行程摘要分享給家人（LINE／簡訊） |
-| | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 優先以 `CalendarContract.Events` 直接寫入系統日曆；權限不足或無預設日曆時自動降級為 `Intent.ACTION_INSERT` 預填畫面 |
+| | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 動態查詢 `CalendarContract.Calendars` 優先寫入可寫入之 Google 主日曆並帶入任務備註；無可用日曆帳號時彈窗引導且不誤標狀態；未授權時安全降級為 `Intent.ACTION_INSERT` 預填畫面 |
 | **每日彙整與番茄鐘** | `app/src/main/java/com/example/finalproject/util/DailyDigestScheduler.kt` | `AlarmManager` 每日單次彙整排程（支援 Android 12+ 精準鬧鐘權限引導與 `setWindow` 短視窗降級） |
 | | `app/src/main/java/com/example/finalproject/receiver/DailyDigestReceiver.kt` | 處理每日彙整觸發（待確認為空時絕不打擾）、開機（`BOOT_COMPLETED`）與系統改時自動重排 |
 | | `app/src/main/java/com/example/finalproject/util/PomodoroTimerManager.kt` | 彈性番茄鐘狀態機，支援自訂工作／休息分鐘、延長 5 分鐘與累計專注時間 |
@@ -107,20 +107,23 @@
 ## 🛡️ 5. 例外狀況處理與系統穩定性設計
 
 1. **未授權或白名單全關防呆**：主頁頂部持續提供授權引導與隱私承諾視窗；白名單全關時於空狀態與模擬沙盒引導開啟。
-2. **行事曆權限與機型降級保護**：寫入 `CalendarContract.Events` 失敗或無權限時，自動降級為 `Intent.ACTION_INSERT` 開啟原生行事曆預填畫面，確保不閃退。
-3. **Android 12+ 精準鬧鐘與重開機保護**：未授權精準鬧鐘時降級為 1 分鐘短視窗排程（`setWindow`），並監聽 `BOOT_COMPLETED`、`TIME_SET`、`TIMEZONE_CHANGED` 自動重排。
-4. **離線 OCR 與原子寫檔持久保護**：截圖無清晰文字時安全引導重選或手動貼上；文字無明確時間時仍保留至待確認清單供微調；所有資料採暫存檔置換之原子寫檔，防止程序回收遺失資料。
+2. **實機重複通知與並發防護**：於 `FlowCatchNotificationService` 排除群組摘要（`FLAG_GROUP_SUMMARY`）與常駐通知，並於 `TaskRepository` 以 `debounceLock` 同步保護防抖緩衝，結合近期通知指紋（含發送者前綴比對）與既有任務去重，避免通訊 App 更新頭像或群組通知導致一則訊息重複建卡。
+3. **Google 日曆動態選擇與降級保護**：不再寫死 `CALENDAR_ID = 1`，改動態查詢 `CalendarContract.Calendars` 優先寫入可寫入之 Google 主日曆並附加備註；若裝置尚未登入／同步任何可寫入日曆，主動彈窗引導開啟 Google 日曆並保留原狀態（不誤標已加入）；未授權日曆權限時則自動降級為 `Intent.ACTION_INSERT` 預填畫面。
+4. **Android 12+ 精準鬧鐘與重開機保護**：未授權精準鬧鐘時降級為 1 分鐘短視窗排程（`setWindow`），並監聽 `BOOT_COMPLETED`、`TIME_SET`、`TIMEZONE_CHANGED` 自動重排。
+5. **離線 OCR 與原子寫檔持久保護**：截圖無清晰文字時安全引導重選或手動貼上；文字無明確時間時仍保留至待確認清單供微調；所有資料採暫存檔置換之原子寫檔，防止程序回收遺失資料。
 
 ---
 
 ## 🧪 6. 單元測試覆蓋
 
-專案包含 6 份 JUnit 單元測試套件（共 **35 項測試**），完整覆蓋核心需求：
+專案包含 8 份 JUnit 單元測試套件（共 **44 項測試**），完整覆蓋核心需求與實機穩定性防護：
 - `NlpTemporalParserTest.kt`（13 項）：中／英文相對與絕對時間解析、問句與雜訊過濾。
 - `TaskRepositoryP0Test.kt`（5 項）：預設全關白名單、安靜入庫、原子化本機持久化與重啟還原。
 - `P1FeaturesTest.kt`（7 項）：早安圖／廣告過濾、優先置頂／排除／僅收規則與每日彙整邏輯。
 - `P2FeaturesTest.kt`（3 項）：五大自動分類、手動／OCR 降級匯入與家人分享格式。
 - `PomodoroSettingsTest.kt`（6 項）：番茄鐘時間驗證、格式化與延長計時邏輯。
+- `CalendarHelperTest.kt`（3 項）：Google 主日曆優先選擇、唯讀日曆過濾與事件描述（含備註）組裝。
+- `NotificationDedupTest.kt`（6 項）：群組摘要／常駐通知旗標過濾、截斷內文補全、同通知重發與跨發送者前綴去重、略過後不重覆建卡與同發送者不同訊息保留。
 - `ExampleUnitTest.kt`（1 項）：基礎驗證測試。
 
 執行指令：

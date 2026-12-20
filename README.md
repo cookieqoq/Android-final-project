@@ -17,14 +17,14 @@ FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦�
 
 ### 2. 純 On-Device 中／英文 Temporal NLP、雜訊過濾與自動分類（US1 / US3）
 - **100% 本機端解析**：不需連網、不上傳對話內容。
-- **防抖自動合併**：同發送者短時間內拆成多則傳送的訊息會先於緩衝區合併再解析。
+- **防抖自動合併與多層去重**：同發送者短時間內拆成多則傳送的訊息會先於執行緒安全的緩衝區合併再解析；同時自動濾除 Android 群組摘要通知（`FLAG_GROUP_SUMMARY`）、常駐通知、App 載入頭像重發與帶發送者前綴的重複通知，避免一則真實訊息被重複建立成多筆待確認項目。
 - **中／英文口語時間推算**：支援相對日（`今天`、`明天`、`後天`、`下週三`、`下禮拜五`）、指定日期（`15號前`、`10/15`、`2026/12/25`）、時段／時刻（`一早`、`中午`、`下午`、`下班前`、`晚上6點半`）與英文格式（`today`、`tomorrow`、`next Friday`、`Dec 25`、`3:30 PM`、`EOD` 等）。
 - **多層雜訊過濾**：自動剔除早安圖／長輩問候洗版、廣告促銷推播、日常閒聊與中／英文疑問確認句；並支援自訂三種規則：**優先標記（標註「重要」並自動置頂）**、**排除黑名單**與**僅收發送者**。
 - **五大自動分類標籤**：自動歸類為**打工排班**、**學業專題**、**醫療領藥**、**社區志工**、**生活取貨**（及一般分類）。
 
 ### 3. 安靜待確認收件匣（Inbox）與多入口離線匯入（US1 / Could）
 - 解析成功之事件**不主動跳出懸浮彈窗或額外震動**，安靜收納於主頁「待確認」分頁。
-- 卡片採**明亮極簡方格美學（Bright Minimalist Grid）**與 `44dp` 防誤觸操作鈕，使用者於空檔可一鍵選擇 **加入日曆**（透過 `CalendarContract.Events` 直接寫入；未授權或無預設日曆時自動降級為 `Intent.ACTION_INSERT` 預填畫面）、**轉待辦** 或 **略過**。
+- 卡片採**明亮極簡方格美學（Bright Minimalist Grid）**與 `44dp` 防誤觸操作鈕，使用者於空檔可一鍵選擇 **加入日曆**（動態查詢 `CalendarContract.Calendars` 優先寫入可寫入的 Google 主日曆並帶入任務備註；若未登入／未同步日曆帳號則主動提示引導並保留任務狀態；未授權時安全降級為 `Intent.ACTION_INSERT` 預填畫面）、**轉待辦** 或 **略過**。
 - **手動貼上／離線截圖 OCR／系統分享匯入**：點擊頂欄「**＋ 匯入**」可貼上文字或挑選對話／掛號領藥截圖，呼叫 **Google ML Kit 中文離線 OCR** 於本機萃取文字；亦可於相簿或通訊軟體直接「分享 → FlowCatch」自動匯入。
 
 ### 4. 待辦分類篩選、家人分享、每日彙整、長輩大字體、番茄鐘與桌面小工具
@@ -44,13 +44,13 @@ FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦�
         │                                  │
         ▼                                  ▼
 [ FlowCatchNotificationService ]   [ ScreenshotOcrHelper (ML Kit 中文離線 OCR) ]
-  └─ 預設全關白名單檢核（讀取前把關）        │
+  └─ 預設全關白名單＋群組摘要／常駐過濾     │
         │                                  │
         ▼                                  │
 [ 規則過濾（優先置頂 / 排除 / 僅收） ]        │
         │                                  │
         ▼                                  │
-[ Message Debounce 防抖緩衝區 ]             │
+[ Message Debounce 防抖合併＋多層去重 ]      │
         └────────────────┬─────────────────┘
                          ▼
         [ NlpTemporalParser (本機中/英解析＋雜訊過濾＋自動分類) ]
@@ -77,13 +77,13 @@ FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦�
 | | `app/src/main/java/com/example/finalproject/SettingsActivity.kt` | 獨立設定頁（動態 App 白名單、三種關鍵字規則、每日彙整提醒、字體大小、番茄鐘設定） |
 | | `app/src/main/java/com/example/finalproject/TaskDetailActivity.kt` | 任務詳細設定頁（編輯名稱／時間／分類／備註、寫入日曆、分享給家人、刪除） |
 | **語意解析引擎** | `app/src/main/java/com/example/finalproject/parser/NlpTemporalParser.kt` | 本機中／英文時間日期解析、廣告／早安圖／閒聊／問句過濾與五大分類引擎 |
-| **背景監聽與資料層** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | `NotificationListenerService`，嚴格於讀取內文前執行預設全關白名單把關 |
-| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 防抖緩衝、白名單／過濾規則管理、優先置頂排序、待確認／待辦／已完成狀態管理 |
+| **背景監聽與資料層** | `app/src/main/java/com/example/finalproject/service/FlowCatchNotificationService.kt` | `NotificationListenerService`，嚴格於讀取內文前執行預設全關白名單把關，並過濾 `FLAG_GROUP_SUMMARY`／常駐通知與補全截斷文字 |
+| | `app/src/main/java/com/example/finalproject/repository/TaskRepository.kt` | 執行緒安全防抖緩衝、多層通知與任務去重、白名單／過濾規則管理、優先置頂排序與任務狀態管理 |
 | | `app/src/main/java/com/example/finalproject/repository/LocalTaskStore.kt` | 純本機原子寫檔（`flowcatch_tasks.json`）與 `SharedPreferences` 持久化儲存 |
 | | `app/src/main/java/com/example/finalproject/repository/TaskJsonCodec.kt` | 純 Kotlin JSON 序列化／反序列化編解碼器 |
 | **離線 OCR、分享與日曆** | `app/src/main/java/com/example/finalproject/util/ScreenshotOcrHelper.kt` | Google ML Kit 中文離線截圖文字辨識輔助類別 |
 | | `app/src/main/java/com/example/finalproject/util/TaskShareHelper.kt` | 產生高可讀性行程摘要並透過系統分享給家人（LINE／簡訊） |
-| | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 透過 `CalendarContract.Events` 寫入系統日曆，失敗時安全降級為 `ACTION_INSERT` |
+| | `app/src/main/java/com/example/finalproject/util/CalendarHelper.kt` | 動態查詢可寫入之 Google 主日曆並透過 `CalendarContract.Events` 寫入（含備註）；無可用帳號時引導登入、無權限時降級 `ACTION_INSERT` |
 | **每日彙整、番茄鐘與通知** | `app/src/main/java/com/example/finalproject/util/DailyDigestScheduler.kt` | `AlarmManager` 每日單次彙整排程（含 Android 12+ 權限檢查與短視窗降級） |
 | | `app/src/main/java/com/example/finalproject/receiver/DailyDigestReceiver.kt` | 接收每日彙整鬧鐘、開機完成（`BOOT_COMPLETED`）與系統改時重排廣播 |
 | | `app/src/main/java/com/example/finalproject/util/PomodoroTimerManager.kt` | 彈性番茄鐘狀態機（`IDLE` / `RUNNING` / `PAUSED` / `WORK_FINISHED_PROMPT`） |
@@ -97,7 +97,7 @@ FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦�
 | | `app/src/main/java/com/example/finalproject/widget/TodoWidgetService.kt` | 桌面小工具清單項目 `RemoteViewsService` |
 | **介面配接器與資料模型** | `app/src/main/java/com/example/finalproject/ui/` | `TaskCardAdapter`、`TodoTaskAdapter`、`WhitelistAdapter` |
 | | `app/src/main/java/com/example/finalproject/model/` | `TaskEvent`、`TaskStatus`、`TaskCategory`、`AppWhitelistItem`、`SenderFilterRule` |
-| **單元測試（35 項）** | `app/src/test/java/com/example/finalproject/` | `NlpTemporalParserTest`、`TaskRepositoryP0Test`、`P1FeaturesTest`、`P2FeaturesTest`、`PomodoroSettingsTest`、`ExampleUnitTest` |
+| **單元測試（44 項）** | `app/src/test/java/com/example/finalproject/` | `NlpTemporalParserTest`、`TaskRepositoryP0Test`、`P1FeaturesTest`、`P2FeaturesTest`、`PomodoroSettingsTest`、`CalendarHelperTest`、`NotificationDedupTest`、`ExampleUnitTest` |
 
 ---
 
@@ -113,7 +113,7 @@ FlowCatch 為國立嘉義大學資訊管理學系第十組期末專題，聚焦�
 # 建置 Debug APK
 ./gradlew :app:assembleDebug
 
-# 執行本機單元測試（共 35 項測試）
+# 執行本機單元測試（共 44 項測試）
 ./gradlew :app:testDebugUnitTest
 ```
 
