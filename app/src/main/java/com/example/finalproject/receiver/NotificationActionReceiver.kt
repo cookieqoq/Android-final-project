@@ -74,8 +74,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             ACTION_ADD_CALENDAR -> {
-                CalendarHelper.addEventToCalendar(context, task)
-                TaskRepository.updateTaskStatus(taskId, TaskStatus.CALENDAR_ADDED)
+                when (CalendarHelper.addEventToCalendar(context, task)) {
+                    is CalendarHelper.CalendarAddResult.DirectInserted,
+                    CalendarHelper.CalendarAddResult.OpenedCalendarIntent -> {
+                        TaskRepository.updateTaskStatus(taskId, TaskStatus.CALENDAR_ADDED)
+                    }
+                    CalendarHelper.CalendarAddResult.NoWritableCalendar,
+                    is CalendarHelper.CalendarAddResult.Failed -> {
+                        // Keep task status unchanged when calendar write cannot proceed
+                    }
+                }
             }
             ACTION_SAVE_TODO -> {
                 TaskRepository.updateTaskStatus(taskId, TaskStatus.TODO_SAVED)

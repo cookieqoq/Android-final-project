@@ -120,8 +120,16 @@ class TaskDetailActivity : BaseFontScaleActivity() {
         binding.btnSyncCalendar.setOnClickListener {
             if (saveCurrentChanges()) {
                 TaskRepository.getTaskById(taskId)?.let { updated ->
-                    CalendarHelper.addEventToCalendar(this, updated)
-                    TaskRepository.updateTaskStatus(updated.id, TaskStatus.CALENDAR_ADDED)
+                    when (CalendarHelper.addEventToCalendar(this, updated)) {
+                        is CalendarHelper.CalendarAddResult.DirectInserted,
+                        CalendarHelper.CalendarAddResult.OpenedCalendarIntent -> {
+                            TaskRepository.updateTaskStatus(updated.id, TaskStatus.CALENDAR_ADDED)
+                        }
+                        CalendarHelper.CalendarAddResult.NoWritableCalendar,
+                        is CalendarHelper.CalendarAddResult.Failed -> {
+                            // Keep task status unchanged when calendar write cannot proceed
+                        }
+                    }
                 }
             }
         }

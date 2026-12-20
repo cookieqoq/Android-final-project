@@ -62,16 +62,44 @@ object TaskRepository {
     @Volatile
     private var ownPackageName: String = "com.example.finalproject"
 
-    // Debounce Buffer
+    // Debounce Buffer & Deduplication State (guarded by debounceLock)
+    private val debounceLock = Any()
+
     private class PendingBufferItem(
         val sender: String,
         val packageName: String,
         val sourceApp: String,
-        val textBuilder: StringBuilder = StringBuilder(),
+        val fragments: MutableList<String> = mutableListOf(),
         var runnable: Runnable? = null
+    ) {
+        fun appendFragmentIfNew(rawText: String): Boolean {
+            val trimmed = rawText.trim()
+            if (trimmed.isEmpty()) return false
+            val normNew = normalizeForDedup(trimmed)
+            if (fragments.any { isSameOrSenderPrefixedText(normalizeForDedup(it), normNew) }) {
+                return false
+            }
+            fragments.add(trimmed)
+            return true
+        }
+
+        fun combinedText(): String = fragments.joinToString(" ")
+    }
+
+    private data class RecentNotificationEntry(
+        val packageName: String,
+        val notificationKey: String?,
+        val notificationTimestamp: Long,
+        val normalizedText: String,
+        val receivedAtMillis: Long
     )
 
-    private val debounceMap = ConcurrentHashMap<String, PendingBufferItem>()
+    private const val RECENT_EXACT_DEDUP_WINDOW_MILLIS = 120_000L
+    private const val RECENT_CROSS_SENDER_DEDUP_WINDOW_MILLIS = 30_000L
+    private const val RECENT_TASK_DEDUP_WINDOW_MILLIS = 60_000L
+
+    private val debounceMap = HashMap<String, PendingBufferItem>()
+    private val recentNotifications = ArrayDeque<RecentNotificationEntry>()
 
     private fun mainHandlerOrNull(): Handler? {
         return runCatching {
@@ -84,10 +112,9 @@ object TaskRepository {
     }
 
     /**
-     * Initializes on-device persistence and refreshes installed apps.
-     * Safe to call multiple times (idempotent for storage load).
+     * Lightweight initialization for background notification capture without rescanning installed apps.
      */
-    fun init(context: Context) {
+    fun ensureInitialized(context: Context) {
         val appContext = context.applicationContext
         appContextRef = appContext
         ownPackageName = appContext.packageName
@@ -101,7 +128,15 @@ object TaskRepository {
                 }
             }
         }
-        refreshInstalledApps(appContext)
+    }
+
+    /**
+     * Initializes on-device persistence and refreshes installed apps.
+     * Safe to call multiple times (idempotent for storage load).
+     */
+    fun init(context: Context) {
+        ensureInitialized(context)
+        refreshInstalledApps(context.applicationContext)
     }
 
     /**
@@ -111,7 +146,10 @@ object TaskRepository {
         synchronized(this) {
             appContextRef = null
             storage = testStorage
-            debounceMap.clear()
+            synchronized(debounceLock) {
+                debounceMap.clear()
+                recentNotifications.clear()
+            }
             loadFromStorage(testStorage)
             seedCuratedCatalog(installedPackages = emptySet())
             isInitialized = true
@@ -406,9 +444,82 @@ object TaskRepository {
         }
     }
 
+    internal fun normalizeForDedup(text: String): String {
+        return text.trim()
+            .replace(Regex("\\s+"), " ")
+            .lowercase()
+    }
+
+    internal fun isSameOrSenderPrefixedText(normA: String, normB: String): Boolean {
+        if (normA.isEmpty() || normB.isEmpty()) return false
+        if (normA == normB) return true
+        val shorter = if (normA.length <= normB.length) normA else normB
+        val longer = if (normA.length <= normB.length) normB else normA
+        if (shorter.length < 4) return false
+        if (!longer.endsWith(shorter)) return false
+        val prefix = longer.substring(0, longer.length - shorter.length).trimEnd()
+        return prefix.endsWith(":") ||
+            prefix.endsWith("：") ||
+            prefix.endsWith("-") ||
+            prefix.endsWith("｜")
+    }
+
+    private fun isDuplicateRecentNotificationLocked(
+        packageName: String,
+        notificationKey: String?,
+        notificationTimestamp: Long,
+        normalizedText: String,
+        nowMillis: Long
+    ): Boolean {
+        while (recentNotifications.isNotEmpty() &&
+            nowMillis - recentNotifications.first().receivedAtMillis > RECENT_EXACT_DEDUP_WINDOW_MILLIS
+        ) {
+            recentNotifications.removeFirst()
+        }
+
+        return recentNotifications.any { entry ->
+            if (entry.packageName != packageName) return@any false
+            val ageMillis = nowMillis - entry.receivedAtMillis
+            val sameKeyAndTimestamp = !notificationKey.isNullOrBlank() &&
+                entry.notificationKey == notificationKey &&
+                notificationTimestamp > 0L &&
+                entry.notificationTimestamp == notificationTimestamp &&
+                isSameOrSenderPrefixedText(entry.normalizedText, normalizedText)
+
+            val sameExactTextWithinWindow = entry.normalizedText == normalizedText &&
+                ageMillis <= RECENT_EXACT_DEDUP_WINDOW_MILLIS
+
+            val senderPrefixedWithinShortWindow = ageMillis <= RECENT_CROSS_SENDER_DEDUP_WINDOW_MILLIS &&
+                isSameOrSenderPrefixedText(entry.normalizedText, normalizedText)
+
+            sameKeyAndTimestamp || sameExactTextWithinWindow || senderPrefixedWithinShortWindow
+        }
+    }
+
+    private fun isDuplicateExistingTask(
+        event: TaskEvent,
+        nowMillis: Long
+    ): Boolean {
+        val normEventText = normalizeForDedup(event.originalText)
+        val normEventTitle = normalizeForDedup(event.title)
+        return tasksList.any { existing ->
+            if (existing.sourceApp != event.sourceApp) return@any false
+            val normExistingText = normalizeForDedup(existing.originalText)
+            val textMatches = isSameOrSenderPrefixedText(normExistingText, normEventText)
+            if (existing.status == TaskStatus.PENDING) {
+                val sameTitleAndTime = existing.startTimeMillis == event.startTimeMillis &&
+                    normalizeForDedup(existing.title) == normEventTitle
+                textMatches || sameTitleAndTime
+            } else {
+                textMatches && (nowMillis - existing.createdAt) <= RECENT_TASK_DEDUP_WINDOW_MILLIS
+            }
+        }
+    }
+
     /**
-     * Buffers incoming notifications per sender, runs on-device NLP parsing, and silently collects
-     * valid time-bound events into the Pending Inbox without firing popups, sound, or vibration.
+     * Buffers incoming notifications per sender, deduplicates repeated system/app reposts,
+     * runs on-device NLP parsing, and silently collects valid time-bound events into the
+     * Pending Inbox without firing popups, sound, or vibration.
      */
     fun onNotificationReceived(
         context: Context? = null,
@@ -417,6 +528,9 @@ object TaskRepository {
         sourceAppName: String,
         text: String,
         debounceMillis: Long = 1500L,
+        notificationKey: String? = null,
+        notificationTimestamp: Long = 0L,
+        isSimulated: Boolean = false,
         onLog: ((String) -> Unit)? = null
     ) {
         if (!isPackageWhitelisted(packageName)) {
@@ -424,7 +538,10 @@ object TaskRepository {
             return
         }
 
-        val excludedKeyword = findMatchingExcludeKeyword(packageName, sender, text)
+        val trimmedText = text.trim()
+        if (trimmedText.isEmpty()) return
+
+        val excludedKeyword = findMatchingExcludeKeyword(packageName, sender, trimmedText)
         if (excludedKeyword != null) {
             onLog?.invoke("［排除規則攔截］命中排除關鍵字『$excludedKeyword』，已略過此通知。")
             return
@@ -435,67 +552,131 @@ object TaskRepository {
             return
         }
 
+        val normalizedText = normalizeForDedup(trimmedText)
+        val nowMillis = System.currentTimeMillis()
         val key = "$packageName:$sender"
-        onLog?.invoke("［收到通知片段］來源：$sourceAppName｜發送者：$sender｜內容：\"$text\"")
-
         val handler = mainHandlerOrNull()
-        var bufferItem = debounceMap[key]
-        if (bufferItem != null && bufferItem.runnable != null) {
-            handler?.removeCallbacks(bufferItem.runnable!!)
-            bufferItem.textBuilder.append(" ").append(text)
+
+        var mergedExisting = false
+        var scheduledRunnable: Runnable? = null
+
+        synchronized(debounceLock) {
+            if (!isSimulated && isDuplicateRecentNotificationLocked(
+                    packageName = packageName,
+                    notificationKey = notificationKey,
+                    notificationTimestamp = notificationTimestamp,
+                    normalizedText = normalizedText,
+                    nowMillis = nowMillis
+                )
+            ) {
+                onLog?.invoke("［重複通知略過］近期已處理過相同通知片段，略過重複抓取。")
+                return
+            }
+
+            if (!isSimulated) {
+                recentNotifications.addLast(
+                    RecentNotificationEntry(
+                        packageName = packageName,
+                        notificationKey = notificationKey,
+                        notificationTimestamp = notificationTimestamp,
+                        normalizedText = normalizedText,
+                        receivedAtMillis = nowMillis
+                    )
+                )
+            }
+
+            val existingBuffer = debounceMap[key]
+            val bufferItem = if (existingBuffer != null) {
+                existingBuffer.runnable?.let { handler?.removeCallbacks(it) }
+                if (!existingBuffer.appendFragmentIfNew(trimmedText)) {
+                    // Identical fragment already buffered; keep existing timer alive if present
+                    val prev = existingBuffer.runnable
+                    if (prev != null && handler != null && debounceMillis > 0L) {
+                        handler.postDelayed(prev, debounceMillis)
+                    }
+                    return
+                }
+                mergedExisting = true
+                existingBuffer
+            } else {
+                PendingBufferItem(sender, packageName, sourceAppName).also {
+                    it.appendFragmentIfNew(trimmedText)
+                    debounceMap[key] = it
+                }
+            }
+
+            lateinit var runnableRef: Runnable
+            runnableRef = Runnable {
+                val combinedText = synchronized(debounceLock) {
+                    // Abort if a newer fragment superseded this runnable before it entered the lock
+                    if (debounceMap[key] !== bufferItem || bufferItem.runnable !== runnableRef) {
+                        return@Runnable
+                    }
+                    debounceMap.remove(key)
+                    bufferItem.combinedText()
+                }
+
+                val combinedExcluded = findMatchingExcludeKeyword(packageName, sender, combinedText)
+                if (combinedExcluded != null) {
+                    onLog?.invoke("［排除規則攔截］合併後命中排除關鍵字『$combinedExcluded』，已略過。")
+                    return@Runnable
+                }
+
+                onLog?.invoke("［本機語意解析］邊緣運算中，擷取日期時間與事件...")
+
+                val event = NlpTemporalParser.parse(sender, combinedText, sourceAppName)
+                if (event.isNoise) {
+                    onLog?.invoke("［雜訊過濾］偵測為${event.noiseReason}，已自動略過，不納入待確認清單。")
+                    return@Runnable
+                }
+                if (event.isQuestion) {
+                    onLog?.invoke("［問句過濾］偵測為疑問／確認語句，已自動略過，不納入待確認清單。")
+                    return@Runnable
+                }
+                if (!event.hasTimeInfo) {
+                    onLog?.invoke("［無時間資訊］訊息未包含明確日期或截止時間，已自動略過。")
+                    return@Runnable
+                }
+
+                // Apply priority tagging if matched
+                if (matchesPriorityRule(packageName, sender, combinedText)) {
+                    event.isPriority = true
+                }
+
+                // Final safety dedup before storing into Pending Inbox
+                val added = synchronized(debounceLock) {
+                    if (!isSimulated && isDuplicateExistingTask(event, System.currentTimeMillis())) {
+                        false
+                    } else {
+                        tasksList.add(0, event)
+                        true
+                    }
+                }
+                if (!added) {
+                    onLog?.invoke("［重複任務略過］待確認清單已有相同行程，已略過重複建立：「${event.title}」")
+                    return@Runnable
+                }
+
+                saveTasks()
+                val priorityTag = if (event.isPriority) "［★ 優先置頂］" else ""
+                onLog?.invoke("［安靜收入待確認清單］$priorityTag 標題: 「${event.title}」｜時間: ${event.formattedTimeText}（無彈窗／無震動干擾）")
+
+                notifyListeners()
+            }
+
+            bufferItem.runnable = runnableRef
+            if (handler != null && debounceMillis > 0L) {
+                handler.postDelayed(runnableRef, debounceMillis)
+            } else {
+                scheduledRunnable = runnableRef
+            }
+        }
+
+        onLog?.invoke("［收到通知片段］來源：$sourceAppName｜發送者：$sender｜內容：\"$trimmedText\"")
+        if (mergedExisting) {
             onLog?.invoke("［防抖機制觸發］檢測到同發送者連續訊息，自動合併內文中...")
-        } else {
-            bufferItem = PendingBufferItem(sender, packageName, sourceAppName)
-            bufferItem.textBuilder.append(text)
-            debounceMap[key] = bufferItem
         }
-
-        val runnable = Runnable {
-            val combinedText = bufferItem.textBuilder.toString()
-            debounceMap.remove(key)
-
-            val combinedExcluded = findMatchingExcludeKeyword(packageName, sender, combinedText)
-            if (combinedExcluded != null) {
-                onLog?.invoke("［排除規則攔截］合併後命中排除關鍵字『$combinedExcluded』，已略過。")
-                return@Runnable
-            }
-
-            onLog?.invoke("［本機語意解析］邊緣運算中，擷取日期時間與事件...")
-
-            val event = NlpTemporalParser.parse(sender, combinedText, sourceAppName)
-            if (event.isNoise) {
-                onLog?.invoke("［雜訊過濾］偵測為${event.noiseReason}，已自動略過，不納入待確認清單。")
-                return@Runnable
-            }
-            if (event.isQuestion) {
-                onLog?.invoke("［問句過濾］偵測為疑問／確認語句，已自動略過，不納入待確認清單。")
-                return@Runnable
-            }
-            if (!event.hasTimeInfo) {
-                onLog?.invoke("［無時間資訊］訊息未包含明確日期或截止時間，已自動略過。")
-                return@Runnable
-            }
-
-            // Apply priority tagging if matched
-            if (matchesPriorityRule(packageName, sender, combinedText)) {
-                event.isPriority = true
-            }
-
-            // Silent Inbox mode: quietly store & persist without triggering heads-up popup or vibration
-            tasksList.add(0, event)
-            saveTasks()
-            val priorityTag = if (event.isPriority) "［★ 優先置頂］" else ""
-            onLog?.invoke("［安靜收入待確認清單］$priorityTag 標題: 「${event.title}」｜時間: ${event.formattedTimeText}（無彈窗／無震動干擾）")
-
-            notifyListeners()
-        }
-
-        bufferItem.runnable = runnable
-        if (handler != null && debounceMillis > 0L) {
-            handler.postDelayed(runnable, debounceMillis)
-        } else {
-            runnable.run()
-        }
+        scheduledRunnable?.run()
     }
 
     /**

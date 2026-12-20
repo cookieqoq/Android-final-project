@@ -367,9 +367,22 @@ class MainActivity : BaseFontScaleActivity() {
         pendingCardAdapter = TaskCardAdapter(
             tasks = emptyList(),
             onAddCalendarClicked = { task ->
-                CalendarHelper.addEventToCalendar(this, task)
-                TaskRepository.updateTaskStatus(task.id, TaskStatus.CALENDAR_ADDED)
-                appendLog("［使用者動作］一鍵加入日曆成功：標題「${task.title}」")
+                when (val result = CalendarHelper.addEventToCalendar(this, task)) {
+                    is CalendarHelper.CalendarAddResult.DirectInserted -> {
+                        TaskRepository.updateTaskStatus(task.id, TaskStatus.CALENDAR_ADDED)
+                        appendLog("［使用者動作］已自動寫入日曆（${result.calendarName}）：標題「${task.title}」")
+                    }
+                    CalendarHelper.CalendarAddResult.OpenedCalendarIntent -> {
+                        TaskRepository.updateTaskStatus(task.id, TaskStatus.CALENDAR_ADDED)
+                        appendLog("［使用者動作］已開啟日曆預填畫面：標題「${task.title}」")
+                    }
+                    CalendarHelper.CalendarAddResult.NoWritableCalendar -> {
+                        appendLog("［日曆寫入中止］裝置尚未登入或同步可用日曆帳號：「${task.title}」")
+                    }
+                    is CalendarHelper.CalendarAddResult.Failed -> {
+                        appendLog("［日曆寫入失敗］${result.reason}：「${task.title}」")
+                    }
+                }
             },
             onSaveTodoClicked = { task ->
                 TaskRepository.updateTaskStatus(task.id, TaskStatus.TODO_SAVED)
@@ -576,6 +589,7 @@ class MainActivity : BaseFontScaleActivity() {
                     sourceAppName = sourceApp,
                     text = part,
                     debounceMillis = 1000L,
+                    isSimulated = true,
                     onLog = { logMsg ->
                         appendLog(logMsg)
                     }
