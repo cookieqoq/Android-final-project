@@ -156,4 +156,48 @@ class NlpTemporalParserTest {
             assertFalse("English question should not haveTimeInfo: $input", event.hasTimeInfo)
         }
     }
+
+    // --- Compact 4-digit HHmm Time Format Tests ---
+
+    @Test
+    fun testCompactFourDigitMorningTime0650() {
+        val event = NlpTemporalParser.parse("LINE 排班群", "明天0650集合準備開店", "LINE")
+
+        assertTrue(event.hasTimeInfo)
+        assertFalse(event.isNoise)
+        assertTrue(event.formattedTimeText.contains("06:50"))
+        assertEquals("集合準備開店", event.title)
+    }
+
+    @Test
+    fun testCompactFourDigitAfternoonAndRangeAndEvening() {
+        val afternoon = NlpTemporalParser.parse("LINE 專題群", "下週三 1430 開會討論專題", "LINE")
+        assertTrue(afternoon.hasTimeInfo)
+        assertTrue(afternoon.formattedTimeText.contains("14:30"))
+        assertEquals("開會討論專題", afternoon.title)
+
+        val range = NlpTemporalParser.parse("LINE 社團", "明天0650-0800晨跑集合", "LINE")
+        assertTrue(range.hasTimeInfo)
+        assertTrue(range.formattedTimeText.contains("06:50"))
+        assertEquals("晨跑集合", range.title)
+
+        val evening = NlpTemporalParser.parse("LINE 排班群", "明天晚上0650支援外場", "LINE")
+        assertTrue(evening.hasTimeInfo)
+        assertTrue(evening.formattedTimeText.contains("18:50"))
+    }
+
+    @Test
+    fun testCompactFourDigitDoesNotMisparseYearMoneyOrPhone() {
+        val yearDate = NlpTemporalParser.parse("LINE 家庭群", "2026/12/25 帶媽媽回診", "LINE")
+        assertTrue(yearDate.hasTimeInfo)
+        assertTrue(yearDate.formattedTimeText.contains("2026/12/25"))
+        assertFalse("不應把年份 2026 誤判為 20:26", yearDate.formattedTimeText.contains("20:26"))
+
+        val money = NlpTemporalParser.parse("LINE 團購群", "明天繳費1500元給班長", "LINE")
+        assertTrue(money.hasTimeInfo)
+        assertTrue("金額 1500元 應保留於標題", money.title.contains("1500元"))
+
+        val phone = NlpTemporalParser.parse("LINE 聯絡", "聯絡電話 0912-345-678 謝謝", "LINE")
+        assertFalse("電話號碼不應被誤判為時間", phone.hasTimeInfo)
+    }
 }

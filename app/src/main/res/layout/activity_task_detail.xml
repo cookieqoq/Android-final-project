@@ -121,7 +121,7 @@
                             android:textSize="15sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
-                    <!-- Due Date & Time -->
+                    <!-- Due Date & Time (Minimalist 2-column grid, auto-growing height so text never clips) -->
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -134,43 +134,86 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_quote_container"
+                        android:baselineAligned="false"
                         android:orientation="horizontal">
 
-                        <com.google.android.material.button.MaterialButton
+                        <LinearLayout
                             android:id="@+id/btnPickDate"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_weight="1.3"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:textColor="@color/brand_primary_dark"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold"
-                            app:backgroundTint="@color/brand_primary_soft"
-                            app:cornerRadius="2dp"
-                            app:strokeColor="@color/brand_primary_border"
-                            app:strokeWidth="1dp"
-                            tools:text="📅 2026/12/23 (三)" />
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1.75"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="54dp"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp">
 
-                        <com.google.android.material.button.MaterialButton
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:text="日期"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/tvDetailDateValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFeatureSettings="tnum"
+                                android:includeFontPadding="false"
+                                android:textColor="@color/text_primary"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold"
+                                tools:text="2026/12/23 週三" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="1dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginVertical="10dp"
+                            android:background="@color/divider_subtle" />
+
+                        <LinearLayout
                             android:id="@+id/btnPickTime"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:textColor="@color/brand_primary_dark"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold"
-                            app:backgroundTint="@color/brand_primary_soft"
-                            app:cornerRadius="2dp"
-                            app:strokeColor="@color/brand_primary_border"
-                            app:strokeWidth="1dp"
-                            tools:text="⏰ 15:00" />
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="54dp"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:text="時間"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/tvDetailTimeValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFeatureSettings="tnum"
+                                android:includeFontPadding="false"
+                                android:textColor="@color/brand_primary_dark"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold"
+                                tools:text="06:50" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Category Chips -->

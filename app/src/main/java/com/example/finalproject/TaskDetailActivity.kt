@@ -30,7 +30,7 @@ class TaskDetailActivity : BaseFontScaleActivity() {
     private lateinit var taskId: String
     private val selectedCal: Calendar = Calendar.getInstance()
 
-    private val dateDisplayFormat = SimpleDateFormat("yyyy/MM/dd (E)", Locale.TAIWAN)
+    private val dateDisplayFormat = SimpleDateFormat("yyyy/MM/dd E", Locale.TAIWAN)
     private val timeDisplayFormat = SimpleDateFormat("HH:mm", Locale.TAIWAN)
     private val fullDisplayFormat = SimpleDateFormat("yyyy/MM/dd (E) HH:mm", Locale.TAIWAN)
 
@@ -73,6 +73,8 @@ class TaskDetailActivity : BaseFontScaleActivity() {
         selectCategoryChip(task.category)
 
         selectedCal.timeInMillis = task.startTimeMillis
+        selectedCal.set(Calendar.SECOND, 0)
+        selectedCal.set(Calendar.MILLISECOND, 0)
         refreshDateTimeButtons()
 
         binding.btnBack.setOnClickListener {
@@ -151,8 +153,12 @@ class TaskDetailActivity : BaseFontScaleActivity() {
     }
 
     private fun refreshDateTimeButtons() {
-        binding.btnPickDate.text = "📅 ${dateDisplayFormat.format(selectedCal.time)}"
-        binding.btnPickTime.text = "⏰ ${timeDisplayFormat.format(selectedCal.time)}"
+        val formattedDate = dateDisplayFormat.format(selectedCal.time)
+        val formattedTime = timeDisplayFormat.format(selectedCal.time)
+        binding.tvDetailDateValue.text = formattedDate
+        binding.tvDetailTimeValue.text = formattedTime
+        binding.btnPickDate.contentDescription = "選擇到期日期：$formattedDate"
+        binding.btnPickTime.contentDescription = "選擇到期時間：$formattedTime"
     }
 
     private fun saveCurrentChanges(): Boolean {

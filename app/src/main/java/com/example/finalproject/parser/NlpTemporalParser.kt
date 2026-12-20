@@ -100,6 +100,33 @@ object NlpTemporalParser {
         RegexOption.IGNORE_CASE
     )
 
+    // Mask out explicit years / full-year dates before matching compact 4-digit HHmm times (e.g. 0650 -> 06:50)
+    private val fullYearDateMaskRegex = Regex(
+        "(?:19|20)\\d{2}[/-]\\d{1,2}[/-]\\d{1,2}|(?:19|20)\\d{2}\\s*年"
+    )
+    private val compactFourDigitTimeRegex = Regex(
+        "(?<![\\d\$＄.,:/\\-#幣共約第A-Za-z])([01]\\d|2[0-3])([0-5]\\d)(?![\\d.,:/元塊萬千百年歲人個份件筆張本次天日號月折%％樓室房班路巷弄段坪步卡A-Za-z])"
+    )
+    private val phoneDashSuffixRegex = Regex("^-\\d{3}(?!\\d)")
+
+    private fun findCompactFourDigitTime(text: String): Pair<Int, Int>? {
+        val masked = fullYearDateMaskRegex.replace(text) { match ->
+            " ".repeat(match.value.length)
+        }
+        for (match in compactFourDigitTimeRegex.findAll(masked)) {
+            val trailing = masked.substring(match.range.last + 1)
+            if (phoneDashSuffixRegex.containsMatchIn(trailing)) {
+                continue
+            }
+            val hour = match.groupValues[1].toIntOrNull() ?: continue
+            val minute = match.groupValues[2].toIntOrNull() ?: continue
+            if (hour in 0..23 && minute in 0..59) {
+                return hour to minute
+            }
+        }
+        return null
+    }
+
     fun classifyCategory(sender: String, text: String): TaskCategory {
         val combined = "$sender $text"
         return when {
@@ -460,6 +487,19 @@ object NlpTemporalParser {
                         hasTimeMatched = true
                         hasExplicitClockTime = true
                     }
+                } else {
+                    // 3d. Compact 4-digit HHmm format: 0650 -> 06:50, 1430 -> 14:30, 2359 -> 23:59
+                    val compactTime = findCompactFourDigitTime(originalText)
+                    if (compactTime != null) {
+                        var (h, m) = compactTime
+                        if ((isAfternoon || isNight) && h in 1..11) {
+                            h += 12
+                        }
+                        targetHour = h
+                        targetMinute = m
+                        hasTimeMatched = true
+                        hasExplicitClockTime = true
+                    }
                 }
             }
         }
@@ -622,6 +662,13 @@ object NlpTemporalParser {
         text = text.replace(Regex("(明天|後天|大後天|今天|今晚|明早|明晚|昨天)"), "")
         text = text.replace(Regex("(早上|上午|中午|下午|晚上|一早|下班前|傍晚|清晨|夜間)"), "")
         text = text.replace(Regex("[0-9一二三四五六七八九十]{1,2}[點:|時]([0-9一二三四五六七八九十]{1,2}|半)?(前|號|日)?"), "")
+        text = text.replace(
+            Regex(
+                "(?:\\b(?:by|before|at|around|until)\\s+)?(?<![\\d\$＄.,:/\\-#幣共約第A-Za-z])(?:[01]\\d|2[0-3])[0-5]\\d(?:\\s*[~～\\-]\\s*(?:[01]\\d|2[0-3])[0-5]\\d)?(?!\\s*-\\d{3}(?!\\d))(?![\\d.,:/元塊萬千百年歲人個份件筆張本次天日號月折%％樓室房班路巷弄段坪步卡A-Za-z])前?",
+                RegexOption.IGNORE_CASE
+            ),
+            " "
+        )
         text = text.replace(Regex("[0-9一二三四五六七八九十]{1,2}月[0-9一二三四五六七八九十]{1,2}[日號]?(前)?"), "")
         text = text.replace(Regex("(每月)?\\d{1,2}[號日](前)?"), "")
 
